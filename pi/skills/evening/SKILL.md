@@ -12,6 +12,7 @@ description: End-of-day close-out for Saje's Tech-2 daily note. Captures last th
 - Task statuses come from the Obsidian Tasks plugin. Open: `[ ]`, `[/]`, `[\]`, `[<]`, `[?]`, `[!]`, `[*]`. Done: `[x]`, `[X]`, `[>]`. Cancelled: `[-]`. Other letters (`[i]`, `[I]`, `[k]`, `[w]`, `[f]`, `[b]` …) aren't tasks.
 - Dates on tasks: `➕` created, `⏳` scheduled, `📅` due, `✅` done, `❌` cancelled.
 - Helper: `scripts/other_sessions.py YYYY-MM-DD` (next to this file).
+- **Linked:** everything the summary, AI sessions bullets, or her notes name gets a link: PRs and repos as `[repo#N](url)`, Slack messages as permalinks, Google Docs and Jira as URLs, meetings and vault notes as `[[note|short name]]`, and tasks with a `^block-id` as `[[note#^block-id|text]]`. Take every target from a source: recaps, task lines, meeting callouts, `gh`, or the session file (recaps often give only a PR number; `rg -o 'https://github.com/[^" )]+' <row["file"]>` finds the URL). Check that each vault note and block ID exists before you link it. Anything with no findable link stays plain text. `LieseOnLife/*` repos need that account: `GH_TOKEN=$(gh auth token --user LieseOnLife) gh pr view …`.
 
 Open tasks carry over by themselves: the daily note's query is `scheduled on or before <today>`. So this skill never copies tasks into tomorrow's note.
 
@@ -19,7 +20,7 @@ Open tasks carry over by themselves: the daily note's query is `scheduled on or 
 Run `date`. The target day is today unless the caller passes one (e.g. `/morning` catching up on a missed day). Open its daily note. If it doesn't exist, render the Daily Note template for that date: substitute every Templater tag with literal values and leave no `<%` behind. If the note has no `authorship`, or has `authorship: human`, set `authorship: mixed`.
 
 ## 1. Last thoughts (interactive runs only)
-Ask: "Anything to add before I close out the day?" Wait for the answer. Add her words, as she wrote them, as bullets under the `# <Weekday> Notes` heading. Don't rewrite them. Skip this step when the caller is `/morning` or the run is headless.
+Ask: "Anything to add before I close out the day?" Wait for the answer. Add her words, as she wrote them, as bullets under the `# <Weekday> Notes` heading. Don't rewrite them, except to fill a placeholder she left, such as "(link to Repo)", with the **Linked** target. Skip this step when the caller is `/morning` or the run is headless.
 
 ## 2. AI sessions
 Collect every AI session that was active on the target day (local time, America/New_York):
@@ -27,7 +28,7 @@ Collect every AI session that was active on the target day (local time, America/
 2. **Claude Code and Codex:** `python3 <skill-dir>/scripts/other_sessions.py YYYY-MM-DD`. Each line has the first prompt and last reply.
 3. **Skip** scripted runs: the same prompt across many sessions, `claude -p` experiments, temporary `*-exp*` folders. Also skip one-question lookups that produced nothing.
 
-Write one bullet per piece of work, not per session. Group sessions about the same PR, ticket or topic together. Each bullet: the session's emoji and title (e.g. `🛂 SCP`), then the goal and the outcome in one or two plain sentences, then links to PRs, Jira keys or vault notes the recaps name. Say plainly whether the work was finished, still open, or abandoned. Leave out code, diffs, prompts, secrets, and customer data (org IDs, account details, ticket contents: link the ticket instead).
+Write one bullet per piece of work, not per session. Group sessions about the same PR, ticket or topic together. Each bullet: the session's emoji and title (e.g. `🛂 SCP`), then the goal and the outcome in one or two plain sentences, **Linked** to every PR, repo, Jira key, Slack thread and vault note it names. Say plainly whether the work was finished, still open, or abandoned. Leave out code, diffs, prompts, secrets, and customer data (org IDs, account details, ticket contents: link the ticket instead).
 
 Put them under Reflections, on their own lines directly above `### Tasks Completed` (below the `>[!meetings]` callout and the tasks query that follows it):
 ```markdown
@@ -46,7 +47,7 @@ Fill the `>[!Summary]` callout under Reflections. Change its first line to `>[!S
 - The 🤖 AI sessions from step 2
 - Notes whose `created` property is the target day
 
-If the callout already has text and no `🤖` title, it's hers: leave it, and put your summary in a new `>[!Summary] 🤖 Evening summary` callout right below it. If a `🤖 Evening summary` callout already exists, replace it in place instead of adding another. Don't invent anything: every sentence has to trace back to a source above.
+If the callout already has text and no `🤖` title, it's hers: leave it, and put your summary in a new `>[!Summary] 🤖 Evening summary` callout right below it. If a `🤖 Evening summary` callout already exists, replace it in place instead of adding another. Don't invent anything: every sentence has to trace back to a source above. Make the summary **Linked** too: each PR, meeting, task, note, doc and Slack question it mentions.
 
 ## 4. Stuck tasks (interactive runs only)
 Find open tasks anywhere in the vault, except `Extras/Templates/`, whose `⏳` date is 3 or more workdays before the target day. Skip tasks tagged `#parked`. List the 10 oldest. Use one ask-tool form with a radio group per task and these choices:
