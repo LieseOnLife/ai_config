@@ -28,9 +28,7 @@ task:
     task: ai-gw-openai/openai/gpt-6-luna:max
 extensions:
   - /Users/saje.liese/dd/datadog-pi-packages/packages/research-web/extensions/research-web/index.ts
-  - /Users/saje.liese/dd/datadog-pi-packages/packages/refresh-models/extensions/refresh-models/index.ts
   - /Users/saje.liese/dd/datadog-pi-packages/packages/session-cost/extensions/session-cost/index.ts
-  - /Users/saje.liese/.pi/agent/npm/node_modules/pi-markdown-preview/index.ts
 autolearn:
   enabled: true
 github:
