@@ -16,7 +16,7 @@ A **workstream** is a Herdr space named `Project: workstream` (e.g. `Pooling: fa
 - Neither works (not in the Herdr app) → ask Saje which workstream, then stop.
 
 ## 2. Find its registry note
-The registry is flat, typed Obsidian properties in `~/Obsidian/Tech-2/Datadog/{Projects,Tasks}/*.md` (Obsidian properties are text or lists, never maps):
+The registry is flat, typed Obsidian properties on any note in the `~/Obsidian/Tech-2` vault: project and task notes, Topics, FAFO notes, anything (Obsidian properties are text or lists, never maps). Many workstreams have no note at all; for those, the space name's `Project:` prefix is the only grouping.
 ```yaml
 project: "[[🎱 CAVM Account Pooling]]"   # Task notes: parent project
 link: https://datadoghq.atlassian.net/browse/CLOUDA-6188   # Task notes: Jira (project notes may use a list)
@@ -27,7 +27,7 @@ herdr_openspec: dd-source/domains/compute/libs/go/cavm/openspec/changes/<change>
 herdr_links:                 # List: epics, docs, anything else
   - https://…
 ```
-`rg -l '^herdr_(spaces|prefix):' ~/Obsidian/Tech-2/Datadog/Projects ~/Obsidian/Tech-2/Datadog/Tasks`, then match the space against `herdr_spaces`. No exact match → the project note whose `herdr_prefix` matches the space-name prefix. No note at all → say so in the output and offer the properties to add; continue with PRs and agents.
+`rg -l --glob '!.obsidian' --glob '!.trash' '^herdr_(spaces|prefix):' ~/Obsidian/Tech-2`, then match the space against `herdr_spaces`. No exact match → the project note whose `herdr_prefix` matches the space-name prefix. No note at all → say so in one line and carry on with PRs and agents; offer the properties only if a fitting note obviously exists.
 
 ## 3. Gather, in parallel
 - **Note:** latest status callout, open `- [ ]` items, and Next Steps in the matched note (and its project note).
