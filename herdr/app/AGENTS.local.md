@@ -1,5 +1,7 @@
 # Saje's Herdr setup
 
+**Guiding doc:** `~/Obsidian/Tech-2/Datadog/Projects/📽️ Herdr Workstreams.md`. Read its design rules and Feature requests list before changing this setup. Every feature Saje asks for gets a line there in her words, with a status (✅ live, 🚧 open PR, ⏳ queued, 💭 parked, ⚠️ partial); update the status in the same change that ships it.
+
 ## Where things live
 - **Config backup:** `LieseOnLife/ai_config` → `herdr/app/` (`settings.json`, `keys.json`, `AGENTS.local.md`, `layouts/workstreams.json`) and `herdr/tui/config.toml`. After changing any of those here, run `~/repos/ai_config/scripts/sync-herdr.sh` from an ai_config worktree and open a PR (skill `ai-config-pr`).
 - **Layout:** `workstreams` (a clone of `main`; the sidebar is the `workstreams` mod instead of `spaces` + `agents`). It's hers, so edit it directly.
