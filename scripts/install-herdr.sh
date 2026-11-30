@@ -14,7 +14,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(dirname "$SCRIPT_DIR")"
 BACKUP_DIR="$REPO_DIR/herdr"
 APP_DIR="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-TUI_DIR="$HOME/.config/herdr"
+TUI_DIR="${HERDR_TUI_HOME:-$HOME/.config/herdr}"
 
 APP_FILES=(
     "settings.json"
@@ -62,17 +62,29 @@ for layout in "$BACKUP_DIR"/app/layouts/*.json; do
 done
 if [[ -f "$BACKUP_DIR/tui/config.toml" ]]; then copy "$BACKUP_DIR/tui/config.toml" "$TUI_DIR/config.toml"; fi
 
-# Upstream GitHub popup mod, pinned.
-echo "Installing mods/github from $HERDR_GITHUB_REPO@$HERDR_GITHUB_REF"
+# Upstream GitHub popup mod, pinned to a commit and checked against its archive digest.
+archive_url="https://github.com/$HERDR_GITHUB_REPO/archive/$HERDR_GITHUB_COMMIT.tar.gz"
+echo "Installing mods/github from $HERDR_GITHUB_REPO@$HERDR_GITHUB_REF ($HERDR_GITHUB_COMMIT)"
 if [[ -n "$DRY_RUN" ]]; then
-    echo "Would download https://github.com/$HERDR_GITHUB_REPO/archive/refs/tags/$HERDR_GITHUB_REF.tar.gz"
+    echo "Would download $archive_url and check sha256 $HERDR_GITHUB_SHA256"
 else
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' EXIT
-    curl -fsSL "https://github.com/$HERDR_GITHUB_REPO/archive/refs/tags/$HERDR_GITHUB_REF.tar.gz" | tar -xz -C "$tmp"
-    src="$(find "$tmp" -maxdepth 4 -type d -path '*/app/mods/github' | head -1)"
-    [[ -n "$src" ]] || { echo "Error: app/mods/github not found in $HERDR_GITHUB_REPO@$HERDR_GITHUB_REF" >&2; exit 1; }
-    rsync -a --delete "$src/" "$APP_DIR/mods/github/"
+    curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/archive.tar.gz" "$archive_url"
+    if ! echo "$HERDR_GITHUB_SHA256  $tmp/archive.tar.gz" | shasum -a 256 -c --status; then
+        echo "Error: $archive_url does not match HERDR_GITHUB_SHA256 in herdr/plugins.env" >&2
+        exit 1
+    fi
+    tar -xzf "$tmp/archive.tar.gz" -C "$tmp"
+    src="$tmp/$(basename "$HERDR_GITHUB_REPO")-$HERDR_GITHUB_COMMIT/app/mods/github"
+    [[ -d "$src" ]] || { echo "Error: app/mods/github not found in $HERDR_GITHUB_REPO@$HERDR_GITHUB_COMMIT" >&2; exit 1; }
+    if [[ -L "$APP_DIR/mods/github" ]]; then
+        echo "Error: $APP_DIR/mods/github is a symlink; remove it and re-run" >&2
+        exit 1
+    fi
+    # Herdr writes its type files into every mod folder; keep them.
+    rsync -rt --no-links --delete --exclude=/gpui-kit.d.ts --exclude=/herdr.d.ts --exclude=/jsconfig.json \
+        "$src/" "$APP_DIR/mods/github/"
 fi
 
 # Workstreams sidebar: its own repo owns the mod and how it's linked.
@@ -81,7 +93,7 @@ if [[ -d "$HERDR_WORKSTREAMS_DIR/.git" ]]; then
     if [[ -z "$DRY_RUN" ]]; then git -C "$HERDR_WORKSTREAMS_DIR" pull --ff-only -q || echo "Warning: pull failed; installing the checkout as is" >&2; fi
 else
     echo "Cloning $HERDR_WORKSTREAMS_REPO"
-    if [[ -z "$DRY_RUN" ]]; then git clone -q "$HERDR_WORKSTREAMS_REPO" "$HERDR_WORKSTREAMS_DIR"; fi
+    if [[ -z "$DRY_RUN" ]]; then git clone -q -- "$HERDR_WORKSTREAMS_REPO" "$HERDR_WORKSTREAMS_DIR"; fi
 fi
 if [[ -z "$DRY_RUN" ]]; then
     HERDR_APP_HOME="$APP_DIR" "$HERDR_WORKSTREAMS_DIR/install.sh"

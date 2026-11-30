@@ -12,7 +12,7 @@ A **workstream** is a Herdr space named `Project: workstream` (e.g. `Pooling: fa
 
 ## 1. Find the workstream
 - Argument given → that space name.
-- Otherwise read this terminal's space: `hc get "$HC_TERMINAL_ID" --json | jq -r '.labels.where'` gives `Space / Tab`; the space is the part before ` / `.
+- Otherwise read this terminal's space: `hc get "$HC_TERMINAL_ID" --json | jq -r '.labels.where // empty'` gives `Space / Tab`; the space is the part before ` / `.
 - Neither works (not in the Herdr app) → ask Saje which workstream, then stop.
 
 ## 2. Find its registry note
@@ -31,7 +31,7 @@ herdr:
 ## 3. Gather, in parallel
 - **Note:** latest status callout, open `- [ ]` items, and Next Steps in the matched note (and its project note).
 - **OpenSpec:** `~/dd/<herdr.openspec>/tasks.md`: unchecked tasks, and ticks that disagree with reality (task done but unticked, ticked but PR still open).
-- **PR stack:** for each distinct worktree among the space's terminals (`hc ls --json | jq '.terminals[] | select(.where | startswith("<space> /"))'`; their `cwd`), get the branch and `gh pr list -R <owner/repo> --author @me --state all --limit 100 --json number,title,state,isDraft,headRefName,baseRefName,reviewDecision,statusCheckRollup,url`. Walk the stack via `baseRefName`.
+- **PR stack:** the space's terminals are `hc ls --json | jq -r '.terminals[] | select((.where // "") | startswith("<space> / ")) | .address'`; each one's live folder is `hc get <address> --json | jq -r '.foreground.cwd // .cwd'` (`hc ls` only has the launch folder). For each distinct worktree, get the branch and owner/repo, then run two queries (one big query 502s on dd-source): `gh pr list -R <owner/repo> --author @me --state open --limit 40 --json number,title,isDraft,headRefName,baseRefName,reviewDecision,statusCheckRollup,url` and `--state merged --limit 30 --json number,title,headRefName,baseRefName,url,mergedAt`. Walk the stack via `baseRefName`. gh's active account flips, so pin it per owner: `GH_TOKEN="$(gh auth token --user saje-liese_ddog)" gh …` for `ddoghq`/`DataDog`, `--user LieseOnLife` for `LieseOnLife`.
 - **Jira:** `link:` and any Jira keys in `herdr.links` via `getJiraIssue` (status, assignee, last update).
 - **Orchestrators:** the same `hc ls --json` terminals: name, `status`, and for blocked ones the question they're waiting on (`hc read <address>`, last lines).
 

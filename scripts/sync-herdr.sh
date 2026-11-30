@@ -11,7 +11,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(dirname "$SCRIPT_DIR")"
 BACKUP_DIR="$REPO_DIR/herdr"
 APP_DIR="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-TUI_DIR="$HOME/.config/herdr"
+TUI_DIR="${HERDR_TUI_HOME:-$HOME/.config/herdr}"
 
 APP_FILES=(
     "settings.json"
@@ -37,7 +37,7 @@ if [[ ! -f "$APP_DIR/.ai-config-managed" ]]; then
     exit 1
 fi
 
-mkdir -p "$BACKUP_DIR/app/layouts" "$BACKUP_DIR/tui"
+if [[ -z "$DRY_RUN" ]]; then mkdir -p "$BACKUP_DIR/app/layouts" "$BACKUP_DIR/tui"; fi
 
 echo "Syncing Herdr config to: $BACKUP_DIR"
 for file in "${APP_FILES[@]}"; do
