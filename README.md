@@ -38,6 +38,14 @@ Not backed up: credentials (`auth.json`, `models-store.json`), the model registr
 
 Not backed up: extensions, themes, the prompt library database, and Zed's local state.
 
+### Herdr
+
+- Herdr app (`~/.config/herdr-app`): `settings.json`, `keys.json`, `AGENTS.local.md` (setup notes and conventions for agents), and the `workstreams` layout, in `herdr/app/`
+- Herdr TUI: `~/.config/herdr/config.toml` in `herdr/tui/`
+- Pins for app mods that live in their own repos, in `herdr/plugins.env`: the upstream GitHub popup ([mrolafsson/herdr-github](https://github.com/mrolafsson/herdr-github) `app/mods/github`) and the workstreams sidebar ([LieseOnLife/herdr-workstreams](https://github.com/LieseOnLife/herdr-workstreams)). New mods get their own repo, not a folder here.
+
+Not backed up: Herdr's shipped layouts and mods (rewritten on every start), its state files (`view.json`, `shared.json`, `layouts/.state/`, ...), and the TUI's plugins, sessions, and logs. The omp agent-state integration is backed up with omp (`omp/agent/extensions/herdr-omp-agent-state.ts`).
+
 ### omp (oh-my-pi)
 
 - Global instructions in `omp/agent/AGENTS.md`
@@ -124,6 +132,10 @@ ai_config/
 │   └── test_grinch.py
 ├── zed/
 │   └── settings.json
+├── herdr/
+│   ├── app/
+│   ├── tui/
+│   └── plugins.env
 └── scripts/
     ├── setup.sh
     ├── grinch-common.sh
@@ -139,6 +151,8 @@ ai_config/
     ├── sync-pi.sh
     ├── sync-omp.sh
     ├── sync-zed.sh
+    ├── install-herdr.sh
+    ├── sync-herdr.sh
     └── sync-all.sh
 ```
 
@@ -182,6 +196,7 @@ Afterwards, sign in: `claude`, `codex`, `opencode auth login`, and `acli jira au
 ./scripts/install-zed.sh
 ./scripts/install-omp.sh
 ./scripts/install-grinch.sh
+./scripts/install-herdr.sh
 ```
 
 All installers support `--dry-run`. The Codex installer writes configuration to `~/.codex/` and global user skills to `~/.agents/skills/`, symlinking the skills in `codex/skills-from-pi.txt` to `~/.pi/agent/skills/`. The pi installer writes to `~/.pi/agent/` (resource dirs only — credentials, cache, sessions, and the model registry are left untouched). The omp installer writes to `~/.omp/agent/` plus plugin/marketplace metadata under `~/.omp/` (databases, blobs, cache, logs, and sessions are left untouched). Restart Codex afterward and use `/hooks` to review and trust the installed hooks. Restart pi (or run `/reload` in an interactive session) to load the new extensions, skills, and prompts. Restart omp to pick up its config and extensions.
@@ -223,6 +238,7 @@ Actual AppGate authentication and browser-window selection still need a manual c
 ./scripts/sync-omp.sh
 ./scripts/sync-grinch.sh
 ./scripts/sync-zed.sh
+./scripts/sync-herdr.sh
 ```
 
 Grinch sync requires a prior install and copies **only** `grinch.js`; its local
