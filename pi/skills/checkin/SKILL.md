@@ -16,23 +16,25 @@ A **workstream** is a Herdr space named `Project: workstream` (e.g. `Pooling: fa
 - Neither works (not in the Herdr app) → ask Saje which workstream, then stop.
 
 ## 2. Find its registry note
-The registry is Obsidian frontmatter in `~/Obsidian/Tech-2/Datadog/{Projects,Tasks}/*.md`:
+The registry is flat, typed Obsidian properties in `~/Obsidian/Tech-2/Datadog/{Projects,Tasks}/*.md` (Obsidian properties are text or lists, never maps):
 ```yaml
 project: "[[🎱 CAVM Account Pooling]]"   # Task notes: parent project
-link: https://datadoghq.atlassian.net/browse/CLOUDA-6188   # Task notes: Jira
-herdr:
-  space: "Pooling: fallback"   # string or list; exact space name
-  prefix: "Pooling"            # project-index notes only: claims every "Pooling: *" space
-  openspec: dd-source/openspec/changes/<change>   # repo-relative; repos live under ~/dd/
-  links: [ ... ]               # epics, docs, anything else
+link: https://datadoghq.atlassian.net/browse/CLOUDA-6188   # Task notes: Jira (project notes may use a list)
+herdr_spaces:                # List: exact Herdr space names this note owns
+  - "Pooling: fallback"
+herdr_prefix: Pooling        # Text, project-index notes only: claims every "Pooling: *" space
+herdr_openspec: dd-source/domains/compute/libs/go/cavm/openspec/changes/<change>   # Text, relative to ~/dd/
+herdr_links:                 # List: epics, docs, anything else
+  - https://…
 ```
-`rg -l '^herdr:' ~/Obsidian/Tech-2/Datadog/Projects ~/Obsidian/Tech-2/Datadog/Tasks`, then match `space:`. No exact match → the project note whose `prefix:` matches the space-name prefix. No note at all → say so in the output and offer the frontmatter to add; continue with PRs and agents.
+`rg -l '^herdr_(spaces|prefix):' ~/Obsidian/Tech-2/Datadog/Projects ~/Obsidian/Tech-2/Datadog/Tasks`, then match the space against `herdr_spaces`. No exact match → the project note whose `herdr_prefix` matches the space-name prefix. No note at all → say so in the output and offer the properties to add; continue with PRs and agents.
 
 ## 3. Gather, in parallel
 - **Note:** latest status callout, open `- [ ]` items, and Next Steps in the matched note (and its project note).
-- **OpenSpec:** `~/dd/<herdr.openspec>/tasks.md`: unchecked tasks, and ticks that disagree with reality (task done but unticked, ticked but PR still open).
+- **OpenSpec:** `~/dd/<herdr_openspec>/tasks.md`: unchecked tasks, and ticks that disagree with reality (task done but unticked, ticked but PR still open).
 - **PR stack:** the space's terminals are `hc ls --json | jq -r '.terminals[] | select((.where // "") | startswith("<space> / ")) | .address'`; each one's live folder is `hc get <address> --json | jq -r '.foreground.cwd // .cwd'` (`hc ls` only has the launch folder). For each distinct worktree, get the branch and owner/repo, then run two queries (one big query 502s on dd-source): `gh pr list -R <owner/repo> --author @me --state open --limit 40 --json number,title,isDraft,headRefName,baseRefName,reviewDecision,statusCheckRollup,url` and `--state merged --limit 30 --json number,title,headRefName,baseRefName,url,mergedAt`. Walk the stack via `baseRefName`. gh's active account flips, so pin it per owner: `GH_TOKEN="$(gh auth token --user saje-liese_ddog)" gh …` for `ddoghq`/`DataDog`, `--user LieseOnLife` for `LieseOnLife`.
-- **Jira:** `link:` and any Jira keys in `herdr.links` via `getJiraIssue` (status, assignee, last update).
+- **Review threads:** for each open PR in the stack, `gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100){nodes{isResolved path comments(last:1){nodes{author{login} body url}}}}}}}' -f o=<owner> -f r=<repo> -F n=<number>` (same pinned token). An unresolved thread whose last comment isn't Saje's is a comment to answer: it goes under **Needs you** with its URL, even when the PR otherwise reads "awaiting review".
+- **Jira:** `link:` and any Jira keys in `herdr_links` via `getJiraIssue` (status, assignee, last update).
 - **Orchestrators:** the same `hc ls --json` terminals: name, `status`, and for blocked ones the question they're waiting on (`hc read <address>`, last lines).
 
 ## 4. Report
