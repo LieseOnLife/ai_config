@@ -1,0 +1,105 @@
+// Publishes this OMP session's latest message as a herdr-core terminal label, so the Herdr
+// app's workstreams sidebar can show it under the agent:
+//   workstreams.glance = first meaningful line of the last assistant reply (or the open question)
+//   omp.session        = the session file
+// Runs only in the root interactive session of a terminal Herdr's core started (HC_TERMINAL_ID).
+import { execFile } from "node:child_process";
+import path from "node:path";
+
+const terminal = process.env.HC_TERMINAL_ID;
+const nested = process.env.OMPCODE === "1";
+const hc = process.env.HC_BIN || "hc";
+const MAX = 160;
+
+type Handler = (event: unknown, ctx: unknown) => void;
+interface ExtensionApi { on(event: string, handler: Handler): void }
+
+const field = (value: unknown, key: string): unknown =>
+  value && typeof value === "object" && key in value ? (value as Record<string, unknown>)[key] : undefined;
+
+export function glanceLine(text: unknown): string {
+  if (typeof text !== "string") return "";
+  let fenced = false;
+  for (const raw of text.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(raw)) { fenced = !fenced; continue; }
+    if (fenced) continue;
+    const line = raw
+      .replace(/^\s*(?:#{1,6}\s+|>\s*(?:\[![^\]]*\]\s*)?|[-*+]\s+|\d+[.)]\s+|\|)/, "")
+      .replace(/\*\*|__|`/g, "")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!line || /^[-|:\s]+$/.test(line) || line.startsWith("<")) continue;
+    return line.length > MAX ? `${line.slice(0, MAX - 1)}…` : line;
+  }
+  return "";
+}
+
+export function lastReplyText(messages: unknown): string {
+  if (!Array.isArray(messages)) return "";
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message: unknown = messages[i];
+    if (field(message, "role") !== "assistant") continue;
+    const content = field(message, "content");
+    if (typeof content === "string") return content;
+    if (!Array.isArray(content)) continue;
+    const texts = content
+      .filter((block: unknown) => field(block, "type") === "text" && typeof field(block, "text") === "string")
+      .map((block: unknown) => field(block, "text") as string);
+    if (texts.length) return texts.join("\n");
+  }
+  return "";
+}
+
+export function askLine(args: unknown): string {
+  const questions = field(args, "questions");
+  const first = Array.isArray(questions)
+    ? questions.map((q: unknown) => field(q, "question")).find((q): q is string => typeof q === "string")
+    : undefined;
+  return glanceLine(`❓ ${first ?? "waiting for input"}`);
+}
+
+export default function (pi: ExtensionApi) {
+  if (!terminal || nested) return;
+  let root = false;
+  let last: string | undefined;
+  let sessionFile: string | undefined;
+
+  const label = (pairs: string[]) =>
+    execFile(hc, ["label", terminal, ...pairs], { timeout: 5000 }, () => { /* no core: nothing to show */ });
+
+  const activate = (ctx: unknown): boolean => {
+    if (field(ctx, "hasUI") !== true) return false;
+    root = true;
+    const manager = field(ctx, "sessionManager");
+    const getFile = field(manager, "getSessionFile");
+    const file: unknown = typeof getFile === "function" ? getFile.call(manager) : undefined;
+    const next = typeof file === "string" && path.isAbsolute(file) ? file : undefined;
+    if (next !== sessionFile) {
+      sessionFile = next;
+      label([`omp.session=${next ?? ""}`]);
+    }
+    return true;
+  };
+
+  const publish = (line: string) => {
+    if (!line || line === last) return;
+    last = line;
+    label([`workstreams.glance=${line}`]);
+  };
+
+  pi.on("session_start", (_event, ctx) => { activate(ctx); });
+  pi.on("session_switch", (_event, ctx) => {
+    if (!activate(ctx)) return;
+    last = undefined;
+    label(["workstreams.glance="]);
+  });
+  pi.on("tool_execution_start", (event, ctx) => {
+    if (field(event, "toolName") !== "ask" || (!root && !activate(ctx))) return;
+    publish(askLine(field(event, "args")));
+  });
+  pi.on("agent_end", (event, ctx) => {
+    if ((!root && !activate(ctx)) || field(event, "willContinue") === true) return;
+    publish(glanceLine(lastReplyText(field(event, "messages"))));
+  });
+}
