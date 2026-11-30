@@ -62,6 +62,7 @@ git worktree add ../${REPO}-worktrees/feature-name saje/feature-name       # exi
 - When working in a repo, also load `{repo}.md` from `~/.codex` when that file exists.
 - PR descriptions: describe the diff between the whole PR and main/master, not commit-to-commit.
 - **NEVER merge a PR** — no `gh pr merge`, no `/merge` comment, no merge queue. Saje merges when ready.
+- **New repos take PRs after the first push.** Once the initial push lands, every change to `main` goes through a PR. When GitHub can't enforce it (private repo on a free plan), install a local `.git/hooks/pre-push` that rejects pushes to `refs/heads/main`.
 
 ## Stacked PRs
 When scoping or planning any project/feature, break the work into small stacked PRs by default:
