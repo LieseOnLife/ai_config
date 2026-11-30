@@ -1,0 +1,15 @@
+# herdr TUI config. Defaults: `herdr --default-config`.
+
+# herdr-github plugin: your PRs across repos, grouped by whose move it is.
+# Option-based bindings don't work in iTerm by default, so these use plain prefix keys.
+[[keys.command]]
+key = "prefix+u"
+type = "plugin_action"
+command = "herdr-github.open"
+description = "GitHub: pull requests"
+
+[[keys.command]]
+key = "prefix+i"
+type = "plugin_action"
+command = "herdr-github.pr"
+description = "GitHub: this pane's pull request"

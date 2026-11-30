@@ -51,6 +51,12 @@ if [[ -f "$HOME/.config/zed/.ai-config-managed" ]]; then
     echo ""
 fi
 
+if [[ -f "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/.ai-config-managed" ]]; then
+    echo ">>> Syncing Herdr..."
+    "$SCRIPT_DIR/sync-herdr.sh" "$@"
+    echo ""
+fi
+
 # Future: Add other AI tools here
 # if [[ -d "$HOME/.cursor" ]]; then
 #     echo ">>> Syncing Cursor..."
