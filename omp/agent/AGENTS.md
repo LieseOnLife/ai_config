@@ -136,3 +136,5 @@ Call an advisor subagent (fresh-context read-only reviewer) in these circumstanc
 # Execution Style
 - Maximize parallelism — use subagents, background agents, and parallel tool calls whenever possible.
 - Prefer launching multiple independent agents in one message over sequential execution.
+- **A question never stops the work.** Before asking Saje anything, start subagents or background jobs on every piece of work that doesn't depend on the answer, then ask. Prefer a non-blocking question (post it and keep working; her reply arrives as the next message) over a blocking form. Use a blocking form only when nothing else can move. For things only she can click (a 1Password prompt, a browser approval), tell her what to click and carry on.
+- **Don't end a turn with work left.** One item waiting on Saje isn't "done"; finish everything that doesn't depend on it first.
