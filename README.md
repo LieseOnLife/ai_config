@@ -44,7 +44,7 @@ Not backed up: extensions, themes, the prompt library database, and Zed's local 
 - Herdr TUI: `~/.config/herdr/config.toml` in `herdr/tui/`
 - Pins for app mods that live in their own repos, in `herdr/plugins.env`: the upstream GitHub popup ([mrolafsson/herdr-github](https://github.com/mrolafsson/herdr-github) `app/mods/github`) and the workstreams sidebar ([LieseOnLife/herdr-workstreams](https://github.com/LieseOnLife/herdr-workstreams)). New mods get their own repo, not a folder here.
 
-Not backed up: Herdr's shipped layouts and mods (rewritten on every start), its state files (`view.json`, `shared.json`, `layouts/.state/`, ...), and the TUI's plugins, sessions, and logs. Two omp extensions belong to this setup and are backed up with omp: `herdr-omp-agent-state.ts` (Herdr's agent-state integration) and `herdr-glance.ts`, which publishes each session's last message as the `workstreams.glance` terminal label that the sidebar shows.
+Not backed up: Herdr's shipped layouts and mods (rewritten on every start), its state files (`view.json`, `shared.json`, `layouts/.state/`, ...), and the TUI's plugins, sessions, and logs. The omp and pi `herdr-glance.ts` extensions and the Claude Code and Codex `herdr-glance.js` hooks publish each orchestrator's last message or open question as the `workstreams.glance` terminal label that the sidebar shows. In Claude Code, pressing Esc while a question is open can leave the question in the glance until the next prompt; Herdr still shows the actual agent state. Herdr's generated agent-state integrations are installed by Herdr.
 
 ### omp (oh-my-pi)
 

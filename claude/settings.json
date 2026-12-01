@@ -102,6 +102,16 @@
             "command": "bun \"/Users/saje.liese/.npm/_npx/7445b7fee21aff40/node_modules/nyolo/bin/nyolo.js\""
           }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/herdr-glance.js\"",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -121,6 +131,71 @@
           {
             "type": "command",
             "command": "bash \"/Users/saje.liese/.claude/hooks/auto-format-on-edit.sh\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/herdr-glance.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/herdr-glance.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/herdr-glance.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/herdr-glance.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "^(startup|resume|clear|compact|fork)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash '/Users/saje.liese/.claude/hooks/herdr-agent-state.sh' session",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/herdr-glance.js\"",
             "timeout": 10
           }
         ]
@@ -185,5 +260,10 @@
       "mcp-remote",
       "https://google-workspace-mcp-server-834963730936.us-central1.run.app/mcp"
     ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "/Users/saje.liese/.local/share/aigw-openweights/app/.venv/bin/aigw-openweights-statusline --delegate 'node /Users/saje.liese/.local/share/dogpark/ccstatusline/current/package/dist/ccstatusline.js'",
+    "padding": 0
   }
 }
