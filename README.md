@@ -44,7 +44,7 @@ Not backed up: extensions, themes, the prompt library database, and Zed's local 
 - Herdr TUI: `~/.config/herdr/config.toml` in `herdr/tui/`
 - Pins for app mods that live in their own repos, in `herdr/plugins.env`: the upstream GitHub popup ([mrolafsson/herdr-github](https://github.com/mrolafsson/herdr-github) `app/mods/github`) and the workstreams sidebar ([LieseOnLife/herdr-workstreams](https://github.com/LieseOnLife/herdr-workstreams)). New mods get their own repo, not a folder here.
 
-Not backed up: Herdr's shipped layouts and mods (rewritten on every start), its state files (`view.json`, `shared.json`, `layouts/.state/`, ...), and the TUI's plugins, sessions, and logs. The omp agent-state integration is backed up with omp (`omp/agent/extensions/herdr-omp-agent-state.ts`).
+Not backed up: Herdr's shipped layouts and mods (rewritten on every start), its state files (`view.json`, `shared.json`, `layouts/.state/`, ...), and the TUI's plugins, sessions, and logs. Two omp extensions belong to this setup and are backed up with omp: `herdr-omp-agent-state.ts` (Herdr's agent-state integration) and `herdr-glance.ts`, which publishes each session's last message as the `workstreams.glance` terminal label that the sidebar shows.
 
 ### omp (oh-my-pi)
 

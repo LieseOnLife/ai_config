@@ -61,6 +61,7 @@ git worktree add ../${REPO}-worktrees/feature-name saje/feature-name       # exi
 - PR descriptions: describe the diff between the whole PR and main/master, not commit-to-commit.
 - **NEVER merge a PR** — no `gh pr merge`, no `/merge` comment, no merge queue. Saje merges when ready.
 - **New repos take PRs after the first push.** Once the initial push lands, every change to `main` goes through a PR. When GitHub can't enforce it (private repo on a free plan), install a local `.git/hooks/pre-push` that rejects pushes to `refs/heads/main`.
+- **Tokens never appear in a command line.** The harness shows commands with env assignments and `$(…)` expanded, so `GH_TOKEN="$(gh auth token …)" gh …` prints the secret into the transcript. To use a specific gh account, write a tiny script (`GH_TOKEN="$(gh auth token --user X)"; export GH_TOKEN; exec gh "$@"`) and call that, or pass the user as a positional arg into `sh -c '…' _ X`. Never echo, cat, or `jq` a token, and never read a screenshot that might show one.
 
 ## Slack
 - **No markdown tables in Slack messages or drafts.** Slack does not render them — they appear as raw pipes and dashes. Use bullets and bold instead.
@@ -131,3 +132,5 @@ Call an advisor subagent (fresh-context read-only reviewer) in these circumstanc
 # Execution Style
 - Maximize parallelism — use subagents, background agents, and parallel tool calls whenever possible.
 - Prefer launching multiple independent agents in one message over sequential execution.
+- **A question never stops the work.** Before asking Saje anything, start subagents or background jobs on every piece of work that doesn't depend on the answer, then ask. Prefer a non-blocking question (post it and keep working; her reply arrives as the next message) over a blocking form. Use a blocking form only when nothing else can move. For things only she can click (a 1Password prompt, a browser approval), tell her what to click and carry on.
+- **Don't end a turn with work left.** One item waiting on Saje isn't "done"; finish everything that doesn't depend on it first.
