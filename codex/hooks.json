@@ -1,45 +1,107 @@
 {
   "description": "Personal Codex lifecycle guardrails and workflow automation.",
   "hooks": {
-    "PreToolUse": [
+    "PostToolUse": [
       {
-        "matcher": "Bash",
+        "hooks": [
+          {
+            "command": "bash \"$HOME/.codex/hooks/post-push-protocol.sh\"",
+            "statusMessage": "Checking post-push follow-up",
+            "timeout": 5,
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      },
+      {
+        "hooks": [
+          {
+            "command": "bash \"$HOME/.codex/hooks/auto-format-on-edit.sh\"",
+            "statusMessage": "Formatting edited file",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "Edit|Write|apply_patch"
+      },
+      {
+        "matcher": "request_user_input",
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$HOME/.codex/hooks/git-worktree-guard.sh\"",
-            "timeout": 5,
-            "statusMessage": "Checking worktree safety"
-          },
-          {
-            "type": "command",
-            "command": "bash \"$HOME/.codex/hooks/pr-size-guard.sh\"",
-            "timeout": 5,
-            "statusMessage": "Checking PR size"
+            "command": "node \"$HOME/.codex/hooks/herdr-glance.js\"",
+            "timeout": 10
           }
         ]
       }
     ],
-    "PostToolUse": [
+    "PreToolUse": [
       {
-        "matcher": "Bash",
+        "hooks": [
+          {
+            "command": "bash \"$HOME/.codex/hooks/git-worktree-guard.sh\"",
+            "statusMessage": "Checking worktree safety",
+            "timeout": 5,
+            "type": "command"
+          },
+          {
+            "command": "bash \"$HOME/.codex/hooks/pr-size-guard.sh\"",
+            "statusMessage": "Checking PR size",
+            "timeout": 5,
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      },
+      {
+        "matcher": "request_user_input",
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$HOME/.codex/hooks/post-push-protocol.sh\"",
-            "timeout": 5,
-            "statusMessage": "Checking post-push follow-up"
+            "command": "node \"$HOME/.codex/hooks/herdr-glance.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "bash '/Users/saje.liese/.codex/herdr-agent-state.sh' session",
+            "timeout": 10,
+            "type": "command"
           }
         ]
       },
       {
-        "matcher": "Edit|Write|apply_patch",
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$HOME/.codex/hooks/auto-format-on-edit.sh\"",
-            "timeout": 10,
-            "statusMessage": "Formatting edited file"
+            "command": "node \"$HOME/.codex/hooks/herdr-glance.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.codex/hooks/herdr-glance.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.codex/hooks/herdr-glance.js\"; printf '{}'",
+            "timeout": 10
           }
         ]
       }
