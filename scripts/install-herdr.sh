@@ -98,7 +98,9 @@ fi
 if [[ -z "$DRY_RUN" ]]; then
     HERDR_APP_HOME="$APP_DIR" "$HERDR_WORKSTREAMS_DIR/install.sh"
     touch "$APP_DIR/.ai-config-managed"
-    command -v herdr-app >/dev/null && herdr-app check "$APP_DIR/mods/workstreams"
+    if command -v herdr-app >/dev/null; then
+        for mod in workstreams workstreams-menu; do herdr-app check "$APP_DIR/mods/$mod"; done
+    fi
 fi
 
 echo ""
