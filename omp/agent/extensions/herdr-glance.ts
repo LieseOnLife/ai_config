@@ -65,8 +65,20 @@ export default function (pi: ExtensionApi) {
   let last: string | undefined;
   let sessionFile: string | undefined;
 
-  const label = (pairs: string[]) =>
-    execFile(hc, ["label", terminal, ...pairs], { timeout: 5000 }, () => { /* no core: nothing to show */ });
+  // Latest-wins, one hc call in flight: a slow core never piles up writes or stalls a turn.
+  let pending = new Map<string, string>();
+  let inFlight = false;
+  const drain = () => {
+    if (pending.size === 0) { inFlight = false; return; }
+    const pairs = [...pending].map(([key, value]) => `${key}=${value}`);
+    pending = new Map();
+    inFlight = true;
+    execFile(hc, ["label", terminal, ...pairs], { timeout: 5000 }, drain);
+  };
+  const label = (key: string, value: string) => {
+    pending.set(key, value);
+    if (!inFlight) drain();
+  };
 
   const activate = (ctx: unknown): boolean => {
     if (field(ctx, "hasUI") !== true) return false;
@@ -77,26 +89,34 @@ export default function (pi: ExtensionApi) {
     const next = typeof file === "string" && path.isAbsolute(file) ? file : undefined;
     if (next !== sessionFile) {
       sessionFile = next;
-      label([`omp.session=${next ?? ""}`]);
+      label("omp.session", next ?? "");
     }
     return true;
   };
 
   const publish = (line: string) => {
-    if (!line || line === last) return;
+    if (line === last) return;
     last = line;
-    label([`workstreams.glance=${line}`]);
+    label("workstreams.glance", line);
   };
 
-  pi.on("session_start", (_event, ctx) => { activate(ctx); });
+  pi.on("session_start", (_event, ctx) => {
+    if (!activate(ctx)) return;
+    last = undefined;
+    publish("");
+  });
   pi.on("session_switch", (_event, ctx) => {
     if (!activate(ctx)) return;
     last = undefined;
-    label(["workstreams.glance="]);
+    publish("");
   });
+  pi.on("agent_start", (_event, ctx) => { if (root || activate(ctx)) publish(""); });
   pi.on("tool_execution_start", (event, ctx) => {
     if (field(event, "toolName") !== "ask" || (!root && !activate(ctx))) return;
     publish(askLine(field(event, "args")));
+  });
+  pi.on("tool_execution_end", (event) => {
+    if (root && field(event, "toolName") === "ask") publish("");
   });
   pi.on("agent_end", (event, ctx) => {
     if ((!root && !activate(ctx)) || field(event, "willContinue") === true) return;
