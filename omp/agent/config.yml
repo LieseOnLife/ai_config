@@ -17,9 +17,9 @@ startup:
   quiet: true
 skills:
   customDirectories:
-    - /Users/saje.liese/.pi/agent/skills
-    - /Users/saje.liese/dd/datadog-pi-packages/packages/notifications/skills
-    - /Users/saje.liese/repos/obsidian-vault-template/skills
+    - ~/.pi/agent/skills
+    - ~/dd/datadog-pi-packages/packages/notifications/skills
+    - ~/repos/obsidian-vault-template/skills
 task:
   agentModelOverrides:
     reviewer: ai-gw-google/gemini-4-neon:high
@@ -28,8 +28,8 @@ task:
     sonic: ai-gw-baseten/baseten/zai-org/GLM-5.3-Flash:high
     task: ai-gw-openai/openai/gpt-6.1-terra:max
 extensions:
-  - /Users/saje.liese/dd/datadog-pi-packages/packages/research-web/extensions/research-web/index.ts
-  - /Users/saje.liese/dd/datadog-pi-packages/packages/session-cost/extensions/session-cost/index.ts
+  - ~/dd/datadog-pi-packages/packages/research-web/extensions/research-web/index.ts
+  - ~/dd/datadog-pi-packages/packages/session-cost/extensions/session-cost/index.ts
 autolearn:
   enabled: true
 github:
