@@ -61,6 +61,7 @@ git worktree add ../${REPO}-worktrees/feature-name saje/feature-name       # exi
 - PR descriptions: describe the diff between the whole PR and main/master, not commit-to-commit.
 - **NEVER merge a PR** — no `gh pr merge`, no `/merge` comment, no merge queue. Saje merges when ready.
 - **New repos take PRs after the first push.** Once the initial push lands, every change to `main` goes through a PR. When GitHub can't enforce it (private repo on a free plan), install a local `.git/hooks/pre-push` that rejects pushes to `refs/heads/main`.
+- **Tokens never appear in a command line.** The harness shows commands with env assignments and `$(…)` expanded, so `GH_TOKEN="$(gh auth token …)" gh …` prints the secret into the transcript. To use a specific gh account, write a tiny script (`GH_TOKEN="$(gh auth token --user X)"; export GH_TOKEN; exec gh "$@"`) and call that, or pass the user as a positional arg into `sh -c '…' _ X`. Never echo, cat, or `jq` a token, and never read a screenshot that might show one.
 
 ## Slack
 - **No markdown tables in Slack messages or drafts.** Slack does not render them — they appear as raw pipes and dashes. Use bullets and bold instead.
@@ -99,6 +100,18 @@ When scoping or planning any project/feature, break the work into small stacked 
 # AI Config Backup (AUTOMATIC)
 
 Any change to AI config (a `manage_skill` write, or an edit under `~/.pi/agent`, `~/.omp`, `~/.claude`, `~/.codex`, `~/.agents/skills`, `~/.config/zed`, or `~/.config/grinch`) gets a PR in `LieseOnLife/ai_config` in the same task, without being asked. Load the `ai-config-pr` skill for the procedure.
+
+# Advisor Checkpoints
+
+Call an advisor subagent (fresh-context read-only reviewer) in these circumstances — add new entries as patterns emerge:
+
+| Circumstance | When exactly |
+|---|---|
+| **Planning gate** | After self-reviewing a brainstorming spec or writing-plans plan, before presenting it to me |
+| **Approach fork** | When choosing between two non-trivial implementation strategies — before committing |
+| **Stuck** | After two failed attempts at the same problem |
+| **Blast radius** | Before any action affecting shared infrastructure, published branches, or external services |
+| **Task complete** | Before declaring a multi-step task done (write the deliverable first, then call advisor) |
 
 # Post-Push Protocol (MANDATORY, AUTOMATIC)
 
