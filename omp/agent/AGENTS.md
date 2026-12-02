@@ -64,7 +64,7 @@ git worktree add ../${REPO}-worktrees/feature-name saje/feature-name       # exi
 - **Tokens never appear in a command line.** The harness shows commands with env assignments and `$(…)` expanded, so `GH_TOKEN="$(gh auth token …)" gh …` prints the secret into the transcript. To use a specific gh account, write a tiny script (`GH_TOKEN="$(gh auth token --user X)"; export GH_TOKEN; exec gh "$@"`) and call that, or pass the user as a positional arg into `sh -c '…' _ X`. Never echo, cat, or `jq` a token, and never read a screenshot that might show one.
 
 ## Slack
-- **Never send Slack messages on Saje's behalf; only create drafts** (`slack_send_message_draft`). This holds even when she says "post" or "repost". Sending is hers. Reactions, scheduled messages, and canvas or list writes need her explicit go-ahead each time.
+- **Never send Slack messages on Saje's behalf; only create drafts** (`slack_send_message_draft`). This holds even when she says "post" or "repost". The one exception is a message to Saje herself (her own DM, user `U01D2L9K04T`), such as a notification. Reactions, scheduled messages, and canvas or list writes also need her explicit go-ahead each time.
 - **No markdown tables in Slack messages or drafts.** Slack does not render them — they appear as raw pipes and dashes. Use bullets and bold instead.
 - Use Slack's mrkdwn for links: `<url|display text>`, bold: `*text*`, code: `` `code` ``.
 
