@@ -163,7 +163,7 @@ git machete discover
 git machete traverse
 
 # Create GitHub PRs for the entire stack
-git machete github create-pr
+git machete github create-pr --draft
 ```
 
 When to split:
@@ -213,8 +213,10 @@ Use the template, adapting sections as needed:
 ### Step 5: Create PR
 > **🔑 GitHub account by repo:** repos owned by **`LieseOnLife`** (e.g. `LieseOnLife/ai_config`) use **`LieseOnLife`**. **Every other repo** (`dd-source`, `cloud-inventory`, anything under `DataDog`/`ddoghq`) uses **`saje-liese_ddog`**. Switch with `gh auth switch --user saje-liese_ddog` (or `--user LieseOnLife`) before running any `gh` command, and confirm with `gh auth status`.
 
+Open it as a draft, with no reviewers: Saje marks it ready, so no person hears from an AI.
+
 ```bash
-gh pr create --title "<title>" --body "$(cat <<'EOF'
+gh pr create --draft --title "<title>" --body "$(cat <<'EOF'
 <description>
 EOF
 )"
@@ -228,7 +230,7 @@ Add the PR's URL to the Obsidian note for this work (vault `~/Obsidian/Tech-2`),
    - **Outside Herdr, or no match:** a reference in context: a note named in the conversation, the Jira key in the branch or title, or the OpenSpec change being worked (`herdr_openspec:` holds its path). Search the vault for it and use the project or task note it lands in.
    - **Still nothing:** ask Saje which note, as a non-blocking question, and carry on with Step 6. No note named: skip.
 2. **Add the URL** to that note's frontmatter list `herdr_links:` as `  - <url>`, creating the key at the end of the frontmatter if it's missing. Skip it if the URL is already listed. Change nothing else; a link isn't prose, so `authorship` stays as it is.
-3. **No vault on this machine** (a remote workspace): put the URL and the note's name in your report instead.
+3. **On a Datadog Workspace**, `~/Obsidian/Tech-2` is a notes-only copy that `vault-ws-sync.sh` carries back to the laptop, so edit it the same way. **No vault at all:** put the URL and the note's name in your report instead.
 
 Done when the URL is in that note's `herdr_links:`, or your report says which note it belongs in and why it isn't there.
 
