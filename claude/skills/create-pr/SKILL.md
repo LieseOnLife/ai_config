@@ -210,6 +210,18 @@ EOF
 )"
 ```
 
+### Step 5.5: Record the PR in its note
+Add the PR's URL to the Obsidian note for this work (vault `~/Obsidian/Tech-2`), so the Herdr sidebar shows it under the right workstream and the note keeps it after the worktree is gone.
+
+1. **Find the note**; the first match wins:
+   - **Inside Herdr** (`$HC_TERMINAL_ID` is set): the space name is the part of `hc get "$HC_TERMINAL_ID" --json | jq -r '.labels.where'` before ` / `. Use the note whose `herdr_spaces:` lists that name. No match: drop the last `: ` segment and retry (`Pooling: fallback: rms` → `Pooling: fallback` → `Pooling`); at the top, use the `project-index` note whose `herdr_prefix:` or file name (ignoring its emoji) matches.
+   - **Outside Herdr, or no match:** a reference in context: a note named in the conversation, the Jira key in the branch or title, or the OpenSpec change being worked (`herdr_openspec:` holds its path). Search the vault for it and use the project or task note it lands in.
+   - **Still nothing:** ask Saje which note, as a non-blocking question, and carry on with Step 6. No note named: skip.
+2. **Add the URL** to that note's frontmatter list `herdr_links:` as `  - <url>`, creating the key at the end of the frontmatter if it's missing. Skip it if the URL is already listed. Change nothing else; a link isn't prose, so `authorship` stays as it is.
+3. **No vault on this machine** (a remote workspace): put the URL and the note's name in your report instead.
+
+Done when the URL is in that note's `herdr_links:`, or your report says which note it belongs in and why it isn't there.
+
 ### Step 6: Run Agentic Review (ARP)
 Required for every `ddoghq`/`DataDog` PR; skip for `LieseOnLife` repos.
 
