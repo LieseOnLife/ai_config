@@ -9,8 +9,10 @@
 #
 # Workspace agents always write to their copy at ~/Obsidian/Tech-2, so a note never waits on
 # the laptop; the next pass after the laptop wakes delivers it. Obsidian Sync takes it from
-# there. Only *.md and *.base files move, and deletions never do. When both sides changed a
-# note, the newer copy wins and the other is kept in ~/.local/state/vault-ws-sync/backups/.
+# there. Only *.md and *.base files move. Notes deleted or renamed on the laptop are removed
+# from the workspace copy; deletions there never reach the laptop. When both sides changed a
+# note, the newer copy wins and the other is kept for 14 days in the backups folder of
+# ~/.local/state/vault-ws-sync/ on whichever machine lost it.
 
 set -uo pipefail
 
@@ -56,9 +58,17 @@ esac
 
 [[ -d "$VAULT" ]] || { echo "error: no vault at $VAULT" >&2; exit 1; }
 mkdir -p "$STATE"
-# One pass at a time (macOS has no flock).
-mkdir "$STATE/lock" 2>/dev/null || { echo "$(date '+%F %T') another pass is running"; exit 0; }
-trap 'rmdir "$STATE/lock"' EXIT
+# One pass at a time (macOS has no flock). A lock whose owner died is taken over.
+if ! mkdir "$STATE/lock" 2>/dev/null; then
+  owner=$(cat "$STATE/lock/pid" 2>/dev/null)
+  if [[ -n "$owner" ]] && kill -0 "$owner" 2>/dev/null; then echo "$(date '+%F %T') another pass is running"; exit 0; fi
+  rm -rf "$STATE/lock"
+  mkdir "$STATE/lock" 2>/dev/null || exit 0
+fi
+echo $$ >"$STATE/lock/pid"
+trap 'rm -rf "$STATE/lock"' EXIT
+# launchd appends every pass to last-run.log; start over once it passes 1 MB.
+[[ -n "$(find "$STATE/last-run.log" -size +1024k 2>/dev/null)" ]] && : >"$STATE/last-run.log"
 
 filters=(--prune-empty-dirs --exclude='.obsidian/' --exclude='.trash/'
          --include='*/' --include='*.md' --include='*.base' --exclude='*')
@@ -71,14 +81,19 @@ laptop_notes() {
   (cd "$VAULT" && find . \( -name .obsidian -o -name .trash \) -prune -o -type f \( -name '*.md' -o -name '*.base' \) -print) \
     | sed 's|^\./||' | LC_ALL=C sort
 }
+# Replace a file in one step, so a killed pass never leaves half of it.
+save() { cat >"$1.tmp" && mv "$1.tmp" "$1"; }
 
-: >"$STATE/last-run.log"   # launchd appends here; keep only the latest pass
 echo "$(date '+%F %T') pass"
+if ! workspaces list >"$STATE/workspaces" 2>&1; then
+  echo "  workspaces list failed: $(head -1 "$STATE/workspaces")"; exit 1
+fi
 # Only running workspaces: connecting to a paused one would resume it.
 while read -r name; do
   host="workspace-$name"
   seen="$STATE/seen-$name"   # laptop notes after the last good pass with this workspace
-  if ! $ssh_cmd "$host" "mkdir -p ~/$REMOTE_VAULT" </dev/null; then
+  # Make the copy's folder, prune its 14-day-old backups, and learn its home for --backup-dir.
+  if ! remote_home=$($ssh_cmd "$host" "mkdir -p ~/$REMOTE_VAULT && find ~/.local/state/vault-ws-sync/backups -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} + 2>/dev/null; printf %s \"\$HOME\"" </dev/null); then
     echo "  $name: unreachable; notes stay on the workspace until the next pass"; status=1; continue
   fi
   # Notes deleted or renamed on the laptop since the last pass: back up the workspace copy,
@@ -88,11 +103,20 @@ while read -r name; do
     laptop_notes | LC_ALL=C comm -23 "$seen" - >"$STATE/gone"
     gone=$(wc -l <"$STATE/gone" | tr -d ' ')
     if (( gone > 200 )); then
-      # A vault that vanished mid-pass looks like mass deletion; leave the workspace copy alone.
-      echo "  $name: $gone notes missing on the laptop since the last pass; not deleting them there"; gone=0; status=1
+      # A vault that vanished mid-pass looks like mass deletion. Skip this workspace entirely:
+      # pulling now would copy every one of those notes back.
+      echo "  $name: skipped, $gone notes missing on the laptop since the last pass (moved or deleted a big folder? delete $seen to accept)"
+      status=1; continue
     elif (( gone > 0 )); then
-      rsync -a --files-from="$STATE/gone" -e "$ssh_cmd" "$host:$REMOTE_VAULT/" "$STATE/backups/$stamp/$name-deleted/" </dev/null 2>/dev/null
-      tr '\n' '\0' <"$STATE/gone" | $ssh_cmd "$host" "cd ~/$REMOTE_VAULT && xargs -0 rm -f --" || status=1
+      # Move them into the workspace's backups instead of deleting (openrsync, macOS's rsync,
+      # has no --ignore-missing-args for a laptop-side backup of files that may be gone).
+      aside="$remote_home/.local/state/vault-ws-sync/backups/$stamp-deleted"
+      move_aside="cd ~/$REMOTE_VAULT && xargs -0 sh -c 'd=\$0; for f; do [ -e \"\$f\" ] || continue; mkdir -p \"\$d/\$(dirname \"\$f\")\" && mv -- \"\$f\" \"\$d/\$f\" || exit 1; done' '$aside'"
+      if ! tr '\n' '\0' <"$STATE/gone" | $ssh_cmd "$host" "$move_aside"; then
+        echo "  $name: skipped, couldn't move aside the notes deleted on the laptop"; status=1; continue
+      fi
+      # They're gone there now; a note an agent later writes at the same path is new.
+      LC_ALL=C comm -23 "$seen" "$STATE/gone" | save "$seen"
     fi
   fi
   # Pull before push, so a note written there can't be overwritten by an older copy from here.
@@ -101,16 +125,18 @@ while read -r name; do
     "$host:$REMOTE_VAULT/" "$VAULT/" </dev/null >"$STATE/pull.out"
   pull_rc=$?
   rsync -a --update --itemize-changes -e "$ssh_cmd" "${filters[@]}" \
+    --backup --backup-dir="$remote_home/.local/state/vault-ws-sync/backups/$stamp" \
     "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >"$STATE/push.out"
   push_rc=$?
   pulled=$(grep -c '^>f' "$STATE/pull.out")
   pushed=$(grep -c '^<f' "$STATE/push.out")
   grep '^>f' "$STATE/pull.out" | sed 's/^[^ ]* /    ← /'
   echo "  $name: pulled $pulled, pushed $pushed, removed $gone deleted on the laptop (rsync exit $pull_rc/$push_rc)"
-  if (( pull_rc == 0 && push_rc == 0 )); then laptop_notes >"$seen"; else status=1; fi
-done < <(workspaces list 2>/dev/null | awk 'f && $3 == "PROVISIONED" { print $1 } /^NAME/ { f = 1 }')
+  if (( pull_rc == 0 && push_rc == 0 )); then laptop_notes | save "$seen"; else status=1; fi
+done < <(awk 'f && $3 == "PROVISIONED" { print $1 } /^NAME/ { f = 1 }' "$STATE/workspaces")
 
 # Overwritten laptop copies are kept two weeks.
 find "$STATE/backups" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} + 2>/dev/null
-
+# away-check.sh reads this to tell a working sync from a stuck one.
+(( status == 0 )) && touch "$STATE/last-ok"
 exit "$status"

@@ -89,12 +89,12 @@ fi
 if [[ "$(uname)" == Darwin ]]; then
   if pmset -g batt | grep -q "AC Power"; then ok "power: on AC (local agents still stop if the lid closes)"
   else warn "power: on battery; local agents stop when the Mac sleeps, so run long work on the workspace"; fi
-  sync_log="$HOME/.local/state/vault-ws-sync/last-run.log"
+  sync_state="$HOME/.local/state/vault-ws-sync"
   if ! launchctl print "gui/$(id -u)/com.lieseonlife.vault-ws-sync" >/dev/null 2>&1; then
     bad "vault sync to workspaces: not installed" "~/.pi/agent/scripts/vault-ws-sync.sh --install"
-  elif [[ -z "$(find "$sync_log" -mmin -30 2>/dev/null)" ]]; then
-    bad "vault sync to workspaces: no pass in 30 min" "~/.pi/agent/scripts/vault-ws-sync.sh  (and read $sync_log)"
-  else ok "vault sync to workspaces: $(grep -c ': pulled' "$sync_log") workspace(s) in the last pass"; fi
+  elif [[ -z "$(find "$sync_state/last-ok" -mmin -30 2>/dev/null)" ]]; then
+    bad "vault sync to workspaces: no clean pass in 30 min" "read $sync_state/last-run.log, then run ~/.pi/agent/scripts/vault-ws-sync.sh"
+  else ok "vault sync to workspaces: last clean pass $(( ($(date +%s) - $(date -r "$sync_state/last-ok" +%s)) / 60 )) min ago"; fi
 fi
 
 # On a workspace (the laptop runs this script here with --no-ws): is anything still using it?
@@ -125,7 +125,7 @@ if $check_ws && command -v workspaces >/dev/null; then
       1) broken=1 ;;  # the remote run reported its own ✗ lines
       *) bad "workspace $name: unreachable or timed out (exit $rc)" "workspaces resume $name, then workspaces force-auth $name" ;;
     esac
-  done < <(awk 'f && NF >= 5 { print $1, $2, $3, $NF } /^NAME/ { f = 1 }' "$tmp/ws.list")
+  done < <(awk 'f && NF >= 4 { print $1, $2, $3, $NF } /^NAME/ { f = 1 }' "$tmp/ws.list")
 fi
 
 exit "$broken"

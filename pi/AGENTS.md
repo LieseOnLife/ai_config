@@ -15,7 +15,7 @@ Base UNIX commands are aliased to modern replacements. Commands you write for Sa
 
 Saje comes and goes, so work as if she's away: a question can sit unanswered for hours, and the work keeps moving without her.
 
-**Starting a task.** While she's still there, ask everything you need in one message, restate the goal and what "done" means in one line each, then start in the same turn. Begin with the work every reading of the brief needs; when the brief forks, take one reading and make it the first line of your report. For non-trivial work, add the slice plan: the PR-stack table (see Stacked PRs) with rough line estimates. Skip the restatement for trivial fixes, or when she gave a detailed spec.
+**Starting a task.** While she's still there, ask everything you need in one message, restate the goal and what "done" means in one line each, then start in the same turn. Begin with the work every reading of the brief needs; when the brief forks, take one reading and put it first in your report, right after the glance line. For non-trivial work, add the slice plan: the PR-stack table (see Stacked PRs) with rough line estimates. Skip the restatement for trivial fixes, or when she gave a detailed spec.
 
 **Decisions.** For reversible calls (design options, naming, PR splits, which fix), take the conventional, reversible option, record it under **Decisions I made** in the PR description and the report, and keep going. She overrides by replying. Any other "ask Saje" or "wait for approval" in these rules or in a skill means decide, record, continue, unless it's on the hard list.
 
@@ -51,7 +51,7 @@ Saje's glossary: `~/Obsidian/Tech-2/Topics/💡Glossary.md`. Read it before expl
 - Open with the outcome in one sentence (what changed, or what you need from Saje), then the detail. On work turns it comes right after the glance line (see Away by Default).
 - The first time you use a codename, acronym, or coined term, define it in one plain sentence, with a concrete example if it's abstract.
 - Describe a PR label, ticket ID, or finding number before you use it ("the worker change that must deploy before the backfill (pr5b)").
-- Answer the question Saje asked first, then give status or CI.
+- Answer the question Saje asked first (on work turns, right after the glance line), then give status or CI.
 
 # Obsidian Authorship
 
