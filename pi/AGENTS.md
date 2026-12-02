@@ -31,12 +31,24 @@ Saje comes and goes, so work as if she's away: a question can sit unanswered for
 
 **One agent per branch.** Before editing a worktree, check for another agent's work in it: uncommitted changes or pushes you didn't make. If you find either, leave it alone and note it under **Needs you**.
 
-**Ending a turn.** Finish everything that doesn't depend on Saje first. End with **Needs you** (hard-list approvals, decisions to confirm, replies to post, logins to fix), then what got done.
+**Ending a turn.** Finish everything that doesn't depend on Saje first. Then:
+- **Glance line first.** On a turn that did work (not one that only answered a question), the first line of the final reply is what Herdr's glance shows, so make it the status: `<state>: <what> · needs you: <n>`, with state `✅ done`, `🅿️ parked` (blocked, waiting on her), or `🔁 working` (yielded while background jobs run). Example: `🅿️ parked: pr3 waits on 1Password · needs you: 2`.
+- **Then the report:** **Needs you** (hard-list approvals, decisions to confirm, replies to post, logins to fix), then what got done.
+- **Current state callout.** When the turn changed anything, rewrite the callout at the top of the work's project note (found the way `create-pr` Step 5.5 finds its note), right below the frontmatter and any `Related:` line. Rewrite it whole, never append, and keep it to these lines:
+  ```
+  >[!summary] Current state
+  >**Updated:** <YYYY-MM-DD HH:MM> · **Now:** <one line>
+  >**Needs you:** <items, or "nothing">
+  >**Decisions I made:** <items, or "none">
+  >**Done:** <items, with PR links>
+  >**Next:** <one line>
+  ```
+  On a Datadog Workspace, edit its notes-only copy at `~/Obsidian/Tech-2`; `vault-ws-sync.sh` delivers it to the laptop. No vault at all: put the callout text and the note's name in the report.
 
 # Vocabulary & Explanations
 
 Saje's glossary: `~/Obsidian/Tech-2/Topics/💡Glossary.md`. Read it before explaining CAVM, COVM, MAZE, or pool work, or whenever a term might not be shared. Use its **My words** as they are; for its **Agent words**, say the plain phrase.
-- Open with the outcome in one sentence (what changed, or what you need from Saje), then the detail.
+- Open with the outcome in one sentence (what changed, or what you need from Saje), then the detail. On work turns it comes right after the glance line (see Away by Default).
 - The first time you use a codename, acronym, or coined term, define it in one plain sentence, with a concrete example if it's abstract.
 - Describe a PR label, ticket ID, or finding number before you use it ("the worker change that must deploy before the backfill (pr5b)").
 - Answer the question Saje asked first, then give status or CI.

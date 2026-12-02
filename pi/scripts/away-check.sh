@@ -84,21 +84,39 @@ if [[ "$(git config --get commit.gpgsign)" == true && "$(git config --get gpg.fo
   fi
 fi
 
-# Laptop: local agents stop when the Mac sleeps.
+# Laptop: local agents stop when the Mac sleeps, and workspace notes reach the vault only
+# through vault-ws-sync.sh.
 if [[ "$(uname)" == Darwin ]]; then
   if pmset -g batt | grep -q "AC Power"; then ok "power: on AC (local agents still stop if the lid closes)"
   else warn "power: on battery; local agents stop when the Mac sleeps, so run long work on the workspace"; fi
+  sync_log="$HOME/.local/state/vault-ws-sync/last-run.log"
+  if ! launchctl print "gui/$(id -u)/com.lieseonlife.vault-ws-sync" >/dev/null 2>&1; then
+    bad "vault sync to workspaces: not installed" "~/.pi/agent/scripts/vault-ws-sync.sh --install"
+  elif [[ -z "$(find "$sync_log" -mmin -30 2>/dev/null)" ]]; then
+    bad "vault sync to workspaces: no pass in 30 min" "~/.pi/agent/scripts/vault-ws-sync.sh  (and read $sync_log)"
+  else ok "vault sync to workspaces: $(grep -c ': pulled' "$sync_log") workspace(s) in the last pass"; fi
 fi
 
-# Datadog Workspaces: run this same script on each one, in a login shell so its PATH and
-# VAULT_ADDR load (connecting also resumes a paused one).
+# On a workspace (the laptop runs this script here with --no-ws): is anything still using it?
+if ! $check_ws && [[ "$(uname)" == Linux ]]; then
+  agents=$(pgrep -a -x omp | grep -vc __omp_worker_daemon)
+  if (( agents > 0 )); then ok "agents: $agents omp session(s) running"
+  else warn "agents: none running; if you're done here, pause it (workspaces pause <name>) or delete it"; fi
+fi
+
+# Datadog Workspaces: list every one, and run this same script on each running one in a login
+# shell so its PATH and VAULT_ADDR load. Paused ones are left alone: connecting would resume them.
 if $check_ws && command -v workspaces >/dev/null; then
   if ! run 30 workspaces list >"$tmp/ws.list" 2>&1; then
     bad "workspaces list" "workspaces force-auth  (then rerun)"
   fi
   remote='if command -v zsh >/dev/null; then exec zsh -lc "bash -s -- --no-ws"; else exec bash -l -s -- --no-ws; fi'
-  while read -r name state; do
-    printf -- '— workspace %s (%s)\n' "$name" "$state"
+  while read -r name region state age; do
+    printf -- '— workspace %s (%s, %s, %s old)\n' "$name" "$state" "$region" "$age"
+    if [[ "$state" != PROVISIONED ]]; then
+      warn "  not running, so not checked; resume it with: workspaces resume $name"
+      continue
+    fi
     with_stdin 180 ssh -o BatchMode=yes -o ConnectTimeout=30 "workspace-$name" "$remote" <"$0" >"$tmp/ws.out" 2>&1
     rc=$?
     sed 's/^/  /' "$tmp/ws.out"
@@ -107,7 +125,7 @@ if $check_ws && command -v workspaces >/dev/null; then
       1) broken=1 ;;  # the remote run reported its own ✗ lines
       *) bad "workspace $name: unreachable or timed out (exit $rc)" "workspaces resume $name, then workspaces force-auth $name" ;;
     esac
-  done < <(awk 'f && NF >= 3 { print $1, $3 } /^NAME/ { f = 1 }' "$tmp/ws.list")
+  done < <(awk 'f && NF >= 5 { print $1, $2, $3, $NF } /^NAME/ { f = 1 }' "$tmp/ws.list")
 fi
 
 exit "$broken"
