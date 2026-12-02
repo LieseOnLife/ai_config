@@ -10,6 +10,11 @@ modelRoles:
   default: ai-gw-anthropic-1m/anthropic/claude-opus-5-5:high
   tiny: local/qwen2.5-1.5b
   vision: ai-gw-google/gemini-4-neon:medium
+# Model traffic goes through the Datadog AI Gateway (ai-gw-*). Workspaces' AWS setup
+# would otherwise expose OpenAI and other models directly through Bedrock.
+disabledProviders:
+  - amazon-bedrock
+  - bedrock-mantle
 defaultThinkingLevel: medium
 steeringMode: all
 followUpMode: all

@@ -16,3 +16,11 @@
 - **Orchestrators** (top-level agents in a space): name the pane `<workstream>-lead` for the long-lived one and `<workstream>-<job>` for short-lived ones (e.g. `fb-lead`, `fb-pr7b-comments`). Subagents stay hidden.
 - **Registry (optional):** a space can link to any Obsidian note in `~/Obsidian/Tech-2` (project, task, Topic, FAFO, …) through flat, typed properties (`herdr_spaces` list, `herdr_prefix` text, `herdr_openspec` text, `herdr_links` list; Obsidian has no map or nested-list properties). Types are registered in the vault's `.obsidian/types.json`. Workstreams without a note group by their `Project:` name prefix (e.g. `FAFO: herdr-mods`). Schema: the herdr-workstreams README. Project data never goes in ai_config.
 - **Deep status:** the `/checkin` skill (any OMP orchestrator) answers "where are we?" for its space.
+
+## Outsourcing to the workspace (machine `ws`)
+`ws` is Saje's Datadog Workspace `saje-liese` (Linux, home `/home/bits`, repos under `~/dd/`, omp at `/home/bits/.local/bin/omp` with her ai_config). Setup, gotchas and status: the Obsidian note `[[🛰️ Herdr Remote Workspaces]]`.
+- **Hand off** when Saje says to outsource a task: one workstream per task on `ws`, with a self-contained brief (target, done criteria, what it may push), e.g.
+  `herdr-app do space.new --name "Project: workstream" --machine ws --folder /home/bits/dd/<repo> --argv '["/home/bits/.local/bin/omp"]' --task "<brief>" --focus false`
+- The remote orchestrator works in a worktree at `~/dd/<repo>-worktrees/<name>`. For its PRs to show in the sidebar, open a tab in that worktree (`tab.new --space <id> --folder <worktree>`); the badge appears after a short delay.
+- **It can:** git over SSH with signed commits, the AI Gateway, and the MCP logins copied from the laptop. **It can't:** reach prod, push to `LieseOnLife` repos (no personal GitHub login there), or use `gh` until `workspaces force-auth saje-liese` has run (rerun it when the token expires).
+- Check on it with `hc read ws/<t>` or Glance; don't send it commands while Saje is typing in it.
