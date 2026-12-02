@@ -31,7 +31,6 @@ function glanceLine(text) {
   return "";
 }
 
-const questionEnd = /\?[\s)*_'"‘’“”]*(?:(?:[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Emoji_Presentation}\u200D\uFE0E\uFE0F\u{1F3FB}-\u{1F3FF}])[\s)*_'"‘’“”]*)*$/u;
 const asksHeading = /\b(?:needs? you\b|waiting on you\b|decisions?\b.*\byou\b|questions? for you\b|your (?:call|input|decision)\b)/i;
 const waitingPhrase = /\b(?:once|when|after|if) you (?:confirm|approve|give the go|say go|decide|reply)\b|\bwaiting (?:on|for) (?:you|your)\b|\b(?:i )?needs? your (?:call|decision|input|approval|go-ahead)\b/i;
 const sentenceStart = /^.*(?<!\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e))(?<!\b[A-Z])[.!?][)"'‘’“”*_]*\s+(?=[a-z])/iu;
@@ -64,7 +63,10 @@ function replyGlance(text) {
     if (!item || /^(?:nothing|none|n\/a)\b/i.test(item)) return;
     askCount += 1;
     if (!firstAsk) firstAsk = item;
-    if (!firstQuestion && questionEnd.test(item)) firstQuestion = item;
+    if (!firstQuestion) {
+      const end = item.indexOf("?");
+      if (end !== -1) firstQuestion = item.slice(0, end + 1);
+    }
   };
   for (let i = 0; i < lines.length; i += 1) {
     const raw = lines[i];
