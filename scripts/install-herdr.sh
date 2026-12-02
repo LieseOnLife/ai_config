@@ -3,8 +3,8 @@
 # Usage: ./scripts/install-herdr.sh [--dry-run]
 #
 # Herdr app (~/.config/herdr-app): overwrites settings.json, keys.json, AGENTS.local.md and
-# the layouts backed up in herdr/app/layouts, then installs the mods pinned in
-# herdr/plugins.env (upstream GitHub popup, herdr-workstreams sidebar).
+# the layouts backed up in herdr/app/layouts, then installs the mods and themes pinned in
+# herdr/plugins.env (upstream GitHub popup, herdr-workstreams sidebar, herdr-themes).
 # Herdr TUI (~/.config/herdr): overwrites config.toml.
 # Herdr's shipped layouts/mods, its state files, and the TUI's plugins/sessions are left alone.
 
@@ -102,6 +102,16 @@ if [[ -z "$DRY_RUN" ]]; then
         for mod in workstreams workstreams-menu; do herdr-app check "$APP_DIR/mods/$mod"; done
     fi
 fi
+
+# Themes: their own repo owns the files and how they're copied.
+if [[ -d "$HERDR_THEMES_DIR/.git" ]]; then
+    echo "Updating $HERDR_THEMES_DIR"
+    if [[ -z "$DRY_RUN" ]]; then git -C "$HERDR_THEMES_DIR" pull --ff-only -q || echo "Warning: pull failed; installing the checkout as is" >&2; fi
+else
+    echo "Cloning $HERDR_THEMES_REPO"
+    if [[ -z "$DRY_RUN" ]]; then git clone -q -- "$HERDR_THEMES_REPO" "$HERDR_THEMES_DIR"; fi
+fi
+if [[ -z "$DRY_RUN" ]]; then HERDR_APP_HOME="$APP_DIR" "$HERDR_THEMES_DIR/install.sh"; fi
 
 echo ""
 echo "Install complete! The Herdr app reloads these files live; for the TUI run: herdr server reload-config"
