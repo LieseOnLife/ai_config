@@ -49,8 +49,11 @@ function replyGlance(text) {
   const match = last.match(/^(.*\?)([\s)*_'"‘’“”]*(?:(?:[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Emoji_Presentation}\u200D\uFE0E\uFE0F\u{1F3FB}-\u{1F3FF}])[\s)*_'"‘’“”]*)*)$/u);
   if (!match) return glanceLine(text);
   let question = "";
-  for (const part of new Intl.Segmenter("en", { granularity: "sentence" }).segment(match[1])) question = part.segment;
-  question = question.replace(/^.*[.!?][)"'‘’“”*_]*\s+(?=[a-z])/u, "");
+  for (const part of new Intl.Segmenter("en", { granularity: "sentence" }).segment(match[1])) {
+    question = /(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e)|\b[A-Z])\.\s*$/i.test(question)
+      ? question + part.segment : part.segment;
+  }
+  question = question.replace(/^.*(?<!\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e))(?<!\b[A-Z])[.!?][)"'‘’“”*_]*\s+(?=[a-z])/iu, "");
   return glanceLine(`❓ ${question.trim()}${match[2]}`);
 }
 
