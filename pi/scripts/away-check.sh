@@ -36,11 +36,18 @@ trap 'rm -rf "$tmp"' EXIT
 # GitHub CLI: every account it knows must still have a working token.
 if command -v gh >/dev/null; then
   status=$(run 30 gh auth status --hostname github.com 2>&1)
+  rc=$?
   users=$(sed -n 's/.*Logged in to github.com account \([^ ]*\).*/\1/p' <<<"$status")
   failed=$(sed -n 's/.*Failed to log in to github.com account \([^ ]*\).*/\1/p' <<<"$status")
   for u in $users; do ok "gh: $u"; done
   for u in $failed; do bad "gh: $u" "gh auth login --hostname github.com  (as $u)"; done
-  [[ -n "$users$failed" ]] || bad "gh: no account" "gh auth login --hostname github.com"
+  if grep -q 'Failed to log in to github.com using token' <<<"$status"; then
+    bad "gh: token in GH_TOKEN/GITHUB_TOKEN" "unset GH_TOKEN GITHUB_TOKEN, or replace the token"
+  elif [[ -z "$users$failed" ]]; then
+    bad "gh: no account" "gh auth login --hostname github.com"
+  elif (( rc != 0 )) && [[ -z "$failed" ]]; then
+    bad "gh: auth status failed" "gh auth status --hostname github.com"
+  fi
 fi
 
 # ddtool: GitHub tokens for both orgs, and the Datadog login. Output holds tokens, so it's discarded.
@@ -83,18 +90,24 @@ if [[ "$(uname)" == Darwin ]]; then
   else warn "power: on battery; local agents stop when the Mac sleeps, so run long work on the workspace"; fi
 fi
 
-# Datadog Workspaces: run this same script on each one (connecting also resumes a paused one).
+# Datadog Workspaces: run this same script on each one, in a login shell so its PATH and
+# VAULT_ADDR load (connecting also resumes a paused one).
 if $check_ws && command -v workspaces >/dev/null; then
+  if ! run 30 workspaces list >"$tmp/ws.list" 2>&1; then
+    bad "workspaces list" "workspaces force-auth  (then rerun)"
+  fi
+  remote='if command -v zsh >/dev/null; then exec zsh -lc "bash -s -- --no-ws"; else exec bash -l -s -- --no-ws; fi'
   while read -r name state; do
     printf -- '— workspace %s (%s)\n' "$name" "$state"
-    if with_stdin 180 ssh -o BatchMode=yes -o ConnectTimeout=30 "workspace-$name" 'bash -s -- --no-ws' <"$0" >"$tmp/ws.out" 2>&1; then
-      sed 's/^/  /' "$tmp/ws.out"
-    else
-      sed 's/^/  /' "$tmp/ws.out"
-      grep -q '^[✓✗!]' "$tmp/ws.out" || bad "workspace $name: unreachable" "workspaces resume $name, then workspaces force-auth $name"
-      broken=1
-    fi
-  done < <(run 30 workspaces list 2>/dev/null | awk 'f && NF >= 3 { print $1, $3 } /^NAME/ { f = 1 }')
+    with_stdin 180 ssh -o BatchMode=yes -o ConnectTimeout=30 "workspace-$name" "$remote" <"$0" >"$tmp/ws.out" 2>&1
+    rc=$?
+    sed 's/^/  /' "$tmp/ws.out"
+    case $rc in
+      0) ;;
+      1) broken=1 ;;  # the remote run reported its own ✗ lines
+      *) bad "workspace $name: unreachable or timed out (exit $rc)" "workspaces resume $name, then workspaces force-auth $name" ;;
+    esac
+  done < <(awk 'f && NF >= 3 { print $1, $3 } /^NAME/ { f = 1 }' "$tmp/ws.list")
 fi
 
 exit "$broken"

@@ -35,8 +35,9 @@ read -r -d '' CONTEXT <<'EOF' || true
      and continue. If it fails again the same way, treat as real.
    • Real failure (your change broke it) → investigate and fix immediately, then
      push the fix (which re-triggers this protocol).
-   • Genuinely ambiguous or needs a decision only Saje can make → bring it to
-     Saje with the failing check, the log excerpt, and a recommendation.
+   • Genuinely ambiguous or needs a decision only Saje can make → list the
+     failing check, log excerpt, and a recommendation under "Needs you", then
+     keep going with the rest.
 
 3. AUTO-REVIEW YOUR OWN DIFF — only if this was a MAJOR change (new PR, new
    files, real logic, ~50+ lines; skip trivial typo/comment/rename pushes).
@@ -44,16 +45,16 @@ read -r -d '' CONTEXT <<'EOF' || true
      dd:platform-security-reviewer for security-sensitive code (auth, secrets,
      IAM, infra/access). Use both when relevant.
    • Auto-fix obvious, safe issues and push the fix (re-triggers this protocol).
-   • Surface judgment-call / design-tradeoff findings to Saje with file:line and
-     a recommendation — do NOT auto-apply those.
+   • List judgment-call / design-tradeoff findings under "Needs you" with
+     file:line and a recommendation — do NOT auto-apply those.
 
 4. ADDRESS PR COMMENTS automatically (do not wait to be told). Follow the
    /review-pr-comments process:
    • Bot comments (codex, sonar, codecov, github-actions, *[bot]) → evaluate and
      respond DEFINITIVELY: fix + reply, or reply why not applicable. Never leave
      an open question in a PR comment.
-   • Human comments → do NOT auto-reply. Surface to Saje in-session with the
-     link, summary, your recommendation, and a draft reply for approval.
+   • Human comments → never post as Saje. Put the link, summary, your
+     recommendation, and a draft reply under "Needs you", then keep working.
 
 5. REPORT BACK in-session: what CI did (incl. any re-runs), auto-review findings
    (fixed vs. needs-decision), what comments you handled, and a clear list of

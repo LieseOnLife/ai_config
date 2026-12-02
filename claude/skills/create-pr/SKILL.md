@@ -163,7 +163,7 @@ git machete discover
 git machete traverse
 
 # Create GitHub PRs for the entire stack
-git machete github create-pr
+git machete github create-pr --draft
 ```
 
 When to split:
