@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Open a new tab running an agent CLI whose first message is "Read <brief> and follow it."
+# Usage: open-tab.sh --agent <cli> --brief <path> --name <tab name>
+#                    [--folder <dir>] [--new-space <name>] [--host herdr|tmux|ghostty|iterm]
+# Prints "host=<host> target=<id>" on success.
+# Exit 3: no supported host; prints the launch command for a person to run.
+set -euo pipefail
+
+agent="" brief="" name="" folder="$PWD" new_space="" host=""
+while (($#)); do
+  case "$1" in
+    --agent) agent="$2" ;;
+    --brief) brief="$2" ;;
+    --name) name="$2" ;;
+    --folder) folder="$2" ;;
+    --new-space) new_space="$2" ;;
+    --host) host="$2" ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+  shift 2
+done
+
+[[ -n "$agent" && -n "$brief" && -n "$name" ]] || { echo "--agent, --brief and --name are required" >&2; exit 2; }
+[[ "$brief" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "--brief must be an absolute path of [A-Za-z0-9._/-]" >&2; exit 2; }
+[[ -r "$brief" ]] || { echo "brief not readable: $brief" >&2; exit 2; }
+[[ -d "$folder" ]] || { echo "folder not found: $folder" >&2; exit 2; }
+command -v "$agent" >/dev/null || { echo "agent CLI not on PATH: $agent" >&2; exit 2; }
+
+msg="Read $brief and follow it."
+
+# Single-quote for a POSIX shell (bash and zsh both accept it).
+sq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+cmd="$agent $(sq "$msg")"
+
+if [[ -z "$host" ]]; then
+  if [[ -n "${HC_TERMINAL_ID:-}" ]]; then host=herdr
+  elif [[ -n "${TMUX:-}" ]]; then host=tmux
+  elif [[ "${TERM_PROGRAM:-}" == ghostty ]]; then host=ghostty
+  elif [[ "${TERM_PROGRAM:-}" == iTerm.app ]]; then host=iterm
+  else
+    echo "no supported host found; run this in a new terminal:" >&2
+    echo "cd $(sq "$folder") && $cmd"
+    exit 3
+  fi
+fi
+
+[[ -z "$new_space" || "$host" == herdr ]] || { echo "--new-space works only in Herdr" >&2; exit 2; }
+
+case "$host" in
+  herdr)
+    if [[ -n "$new_space" ]]; then
+      out=$(herdr-app do space.new "$(jq -nc --arg n "$new_space" --arg f "$folder" --arg a "$agent" --arg m "$msg" \
+        '{name: $n, folder: $f, argv: [$a, $m], focus: false}')")
+    else
+      # tab.new defaults to the focused space, which may not be the caller's: pass it explicitly.
+      space=$(hc get "$HC_TERMINAL_ID" --json | jq -er '.labels["herdr.space"]')
+      out=$(herdr-app do tab.new "$(jq -nc --arg s "$space" --arg n "$name" --arg f "$folder" --arg a "$agent" --arg m "$msg" \
+        '{space: $s, name: $n, folder: $f, argv: [$a, $m], focus: false}')")
+    fi
+    target=$(jq -er '.terminal' <<<"$out")
+    ;;
+  tmux)
+    target=$(tmux new-window -d -P -F '#{pane_id}' -n "$name" -c "$folder")
+    tmux send-keys -t "$target" -l "$cmd"
+    tmux send-keys -t "$target" Enter
+    ;;
+  ghostty)
+    target=$(osascript - "$folder" "$cmd" "$name" <<'APPLESCRIPT'
+on run argv
+  tell application "Ghostty"
+    set cfg to new surface configuration
+    set initial working directory of cfg to item 1 of argv
+    set initial input of cfg to (item 2 of argv) & linefeed
+    set t to new tab in front window with configuration cfg
+    set term to focused terminal of t
+    perform action ("set_tab_title:" & item 3 of argv) on term
+    return id of term
+  end tell
+end run
+APPLESCRIPT
+)
+    ;;
+  iterm)
+    target=$(osascript - "builtin cd $(sq "$folder") && $cmd" "$name" <<'APPLESCRIPT'
+on run argv
+  tell application "iTerm"
+    if (count of windows) = 0 then
+      set w to (create window with default profile)
+    else
+      set w to current window
+      tell w to create tab with default profile
+    end if
+    tell current session of w
+      set name to item 2 of argv
+      write text (item 1 of argv)
+      return id
+    end tell
+  end tell
+end run
+APPLESCRIPT
+)
+    ;;
+  *) echo "unknown host: $host" >&2; exit 2 ;;
+esac
+
+echo "host=$host target=$target"
