@@ -10,22 +10,105 @@ interface ExtensionApi { on(event: string, handler: Handler): void }
 const field = (value: unknown, key: string): unknown =>
   value && typeof value === "object" && key in value ? (value as Record<string, unknown>)[key] : undefined;
 
+function cleanLine(raw: string): string {
+  return raw
+    .replace(/^\s*(?:#{1,6}\s+|>\s*(?:\[![^\]]*\]\s*)?|[-*+]\s+|\d+[.)]\s+|\|)/, "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function glanceLine(text: unknown): string {
   if (typeof text !== "string") return "";
   let fenced = false;
   for (const raw of text.split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(raw)) { fenced = !fenced; continue; }
     if (fenced) continue;
-    const line = raw
-      .replace(/^\s*(?:#{1,6}\s+|>\s*(?:\[![^\]]*\]\s*)?|[-*+]\s+|\d+[.)]\s+|\|)/, "")
-      .replace(/\*\*|__|`/g, "")
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-      .replace(/\s+/g, " ")
-      .trim();
+    const line = cleanLine(raw);
     if (!line || /^[-|:\s]+$/.test(line) || line.startsWith("<")) continue;
-    return line.length > MAX ? `${line.slice(0, MAX - 1)}…` : line;
+    if (line.length > MAX) {
+      const suffix = line.match(/(?:\s*·\s*|\s+)(needs you:\s*\d+)\s*$/i);
+      const ending = suffix && `… · ${suffix[1]}`;
+      if (suffix && ending && ending.length <= MAX) return line.slice(0, Math.min(suffix.index ?? 0, MAX - ending.length)).trimEnd() + ending;
+      return `${line.slice(0, MAX - 1)}…`;
+    }
+    return line;
   }
   return "";
+}
+
+const asksHeading = /\b(?:needs? you\b|waiting on you\b|decisions?\b.*\byou\b|questions? for you\b|your (?:call|input|decision)\b)/i;
+const waitingPhrase = /\b(?:once|when|after|if) you (?:confirm|approve|give the go|say go|decide|reply)\b|\bwaiting (?:on|for) (?:you|your)\b|\b(?:i )?needs? your (?:call|decision|input|approval|go-ahead)\b/i;
+const sentenceStart = /^.*(?<!\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e))(?<!\b[A-Z])[.!?][)"'‘’“”*_]*\s+(?=[a-z])/iu;
+
+function questionSentence(line: string): string | undefined {
+  const match = line.match(/^(.*\?)([\s)*_'"‘’“”]*(?:(?:[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Emoji_Presentation}\u200D\uFE0E\uFE0F\u{1F3FB}-\u{1F3FF}])[\s)*_'"‘’“”]*)*)$/u);
+  if (!match) return undefined;
+  let question = "";
+  for (const part of new Intl.Segmenter("en", { granularity: "sentence" }).segment(match[1])) {
+    question = /(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e)|\b[A-Z])\.\s*$/i.test(question)
+      ? question + part.segment : part.segment;
+  }
+  return question.replace(sentenceStart, "").trim() + match[2];
+}
+
+export function replyGlance(text: unknown): string {
+  if (typeof text !== "string") return "";
+  const lines = text.split(/\r?\n/);
+  let fenced = false;
+  let table = false;
+  let inAsks = false;
+  let first = "";
+  let last = "";
+  let waiting = "";
+  let askCount = 0;
+  let firstAsk = "";
+  let firstQuestion = "";
+  const addAsk = (raw: string) => {
+    const item = cleanLine(raw);
+    if (!item || /^(?:nothing|none|n\/a)\b/i.test(item)) return;
+    askCount += 1;
+    if (!firstAsk) firstAsk = item;
+    if (!firstQuestion) {
+      const end = item.indexOf("?");
+      if (end !== -1) firstQuestion = item.slice(0, end + 1);
+    }
+  };
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    if (/^\s*(```|~~~)/.test(raw)) { fenced = !fenced; table = false; continue; }
+    if (fenced) continue;
+    const line = cleanLine(raw);
+    const bullet = /^\s*(?:[-*+]\s+|\d+[.)]\s+)/.test(raw);
+    const inline = !bullet && raw.match(/^\s*\*\*(.+?:)\*\*\s*(\S.*)$/);
+    const heading = !bullet && (raw.match(/^\s*#{1,6}\s+(.+?)\s*#*\s*$/) || raw.match(/^\s*\*\*(.+?)\*\*\s*$/) || raw.match(/^\s*([^|]+:)\s*$/));
+    if (inline || heading) {
+      const name = inline ? inline[1] : heading && heading[1];
+      inAsks = !!name && asksHeading.test(cleanLine(name));
+      if (inline) { if (inAsks) addAsk(inline[2]); inAsks = false; }
+    } else if (inAsks && bullet) addAsk(raw);
+    if (!waiting && waitingPhrase.test(line)) {
+      for (const part of new Intl.Segmenter("en", { granularity: "sentence" }).segment(line)) {
+        if (waitingPhrase.test(part.segment)) { waiting = part.segment.replace(sentenceStart, "").trim(); break; }
+      }
+    }
+    if (table && raw.includes("|")) continue;
+    table = false;
+    if (raw.includes("|") && /^\s*\|?(?:\s*:?-+:?\s*\|)+(?:\s*:?-+:?\s*)?\|?\s*$/.test(lines[i + 1] ?? "")) {
+      table = true;
+      continue;
+    }
+    if (/^\s*\|/.test(raw) || !line || /^[-|:\s]+$/.test(line) || line.startsWith("<")) continue;
+    if (!first) first = line;
+    last = line;
+  }
+  const question = questionSentence(last);
+  if (question) return glanceLine("❓ " + question);
+  if (/\bneeds you:\s*\d+\b/i.test(first)) return glanceLine(first);
+  if (askCount) return glanceLine("❓ " + (askCount > 1 ? askCount + " asks: " : "") + (firstQuestion || firstAsk));
+  if (waiting) return glanceLine("❓ " + waiting);
+  return glanceLine(text);
 }
 
 export function lastReplyText(messages: unknown): string {
@@ -106,6 +189,6 @@ export default function (pi: ExtensionApi) {
     if (root && (name === "ask" || name === "ask_question" || name === "ask_user_question")) publish("");
   });
   pi.on("agent_end", (event) => {
-    if (root && field(event, "willContinue") !== true) publish(glanceLine(lastReplyText(field(event, "messages"))));
+    if (root && field(event, "willContinue") !== true) publish(replyGlance(lastReplyText(field(event, "messages"))));
   });
 }
