@@ -8,6 +8,7 @@ set -euo pipefail
 
 agent="" brief="" name="" folder="$PWD" new_space="" host=""
 while (($#)); do
+  (($# >= 2)) || { echo "$1 needs a value" >&2; exit 2; }
   case "$1" in
     --agent) agent="$2" ;;
     --brief) brief="$2" ;;
@@ -24,13 +25,14 @@ done
 [[ "$brief" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "--brief must be an absolute path of [A-Za-z0-9._/-]" >&2; exit 2; }
 [[ -r "$brief" ]] || { echo "brief not readable: $brief" >&2; exit 2; }
 [[ -d "$folder" ]] || { echo "folder not found: $folder" >&2; exit 2; }
+folder=$(cd -- "$folder" && pwd)
 command -v "$agent" >/dev/null || { echo "agent CLI not on PATH: $agent" >&2; exit 2; }
 
 msg="Read $brief and follow it."
 
-# Single-quote for a POSIX shell (bash and zsh both accept it).
-sq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
-cmd="$agent $(sq "$msg")"
+# Single-quote for a POSIX shell. The quote and its escape live in variables so bash 3.2 matches bash 5.
+sq() { local q="'" r="'\\''"; printf "'%s'" "${1//$q/$r}"; }
+cmd="$(sq "$agent") $(sq "$msg")"
 
 if [[ -z "$host" ]]; then
   if [[ -n "${HC_TERMINAL_ID:-}" ]]; then host=herdr
@@ -49,9 +51,10 @@ fi
 case "$host" in
   herdr)
     if [[ -n "$new_space" ]]; then
-      out=$(herdr-app do space.new "$(jq -nc --arg n "$new_space" --arg f "$folder" --arg a "$agent" --arg m "$msg" \
-        '{name: $n, folder: $f, argv: [$a, $m], focus: false}')")
+      out=$(herdr-app do space.new "$(jq -nc --arg n "$new_space" --arg t "$name" --arg f "$folder" --arg a "$agent" --arg m "$msg" \
+        '{name: $n, tab: $t, folder: $f, argv: [$a, $m], focus: false}')")
     else
+      [[ -n "${HC_TERMINAL_ID:-}" ]] || { echo "--host herdr needs a Herdr terminal (HC_TERMINAL_ID unset)" >&2; exit 2; }
       # tab.new defaults to the focused space, which may not be the caller's: pass it explicitly.
       space=$(hc get "$HC_TERMINAL_ID" --json | jq -er '.labels["herdr.space"]')
       out=$(herdr-app do tab.new "$(jq -nc --arg s "$space" --arg n "$name" --arg f "$folder" --arg a "$agent" --arg m "$msg" \
@@ -61,7 +64,7 @@ case "$host" in
     ;;
   tmux)
     target=$(tmux new-window -d -P -F '#{pane_id}' -n "$name" -c "$folder")
-    tmux send-keys -t "$target" -l "$cmd"
+    tmux send-keys -t "$target" -l -- "$cmd"
     tmux send-keys -t "$target" Enter
     ;;
   ghostty)
@@ -71,8 +74,12 @@ on run argv
     set cfg to new surface configuration
     set initial working directory of cfg to item 1 of argv
     set initial input of cfg to (item 2 of argv) & linefeed
-    set t to new tab in front window with configuration cfg
-    set term to focused terminal of t
+    if (count of windows) = 0 then
+      set t to selected tab of (new window with configuration cfg)
+    else
+      set t to new tab in front window with configuration cfg
+    end if
+    set term to terminal 1 of t
     perform action ("set_tab_title:" & item 3 of argv) on term
     return id of term
   end tell
