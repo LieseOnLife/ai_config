@@ -39,6 +39,9 @@ autolearn:
   enabled: true
 github:
   enabled: true
+# Saje comes and goes: an unanswered ask form submits its preselected answer after 10 min.
+ask:
+  timeout: 600
 dev:
   autoqaConsent: granted
 hideThinkingBlock: true

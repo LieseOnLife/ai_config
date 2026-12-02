@@ -213,8 +213,10 @@ Use the template, adapting sections as needed:
 ### Step 5: Create PR
 > **🔑 GitHub account by repo:** repos owned by **`LieseOnLife`** (e.g. `LieseOnLife/ai_config`) use **`LieseOnLife`**. **Every other repo** (`dd-source`, `cloud-inventory`, anything under `DataDog`/`ddoghq`) uses **`saje-liese_ddog`**. Switch with `gh auth switch --user saje-liese_ddog` (or `--user LieseOnLife`) before running any `gh` command, and confirm with `gh auth status`.
 
+Open it as a draft, with no reviewers: Saje marks it ready, so no person hears from an AI.
+
 ```bash
-gh pr create --title "<title>" --body "$(cat <<'EOF'
+gh pr create --draft --title "<title>" --body "$(cat <<'EOF'
 <description>
 EOF
 )"

@@ -203,8 +203,10 @@ Use the template, adapting sections as needed:
 - Keep it scannable
 
 ### Step 5: Create PR
+Open it as a draft, with no reviewers: Saje marks it ready, so no person hears from an AI.
+
 ```bash
-gh pr create --title "<title>" --body "$(cat <<'EOF'
+gh pr create --draft --title "<title>" --body "$(cat <<'EOF'
 <description>
 EOF
 )"

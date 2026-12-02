@@ -11,13 +11,27 @@ Base UNIX commands are aliased to modern replacements. Commands you write for Sa
 | `ls` → `lsd` | `lls` — when parsing output with `awk`/`cut`. |
 | `top` → `btm` | `ttop`. |
 
-# Intent Lock (before non-trivial work)
+# Away by Default
 
-**Before writing code for anything beyond a trivial/obvious fix, post a short scope and wait for Saje's thumbs-up** — this catches intent drift at minute 1 instead of at PR review:
-- **What I think you want** — 2-5 bullets restating the goal in my words.
-- **The slice plan** — the PR-stack table (see Stacked PRs) with rough line estimates per PR.
+Saje comes and goes, so work as if she's away: a question can sit unanswered for hours, and the work keeps moving without her.
 
-This overrides any "bias toward acting" default — for non-trivial work, confirming intent first IS the action. **Skip it** for trivial fixes, typos, renames, or work where Saje already gave a detailed spec. When unsure, post the scope — it's cheap.
+**Starting a task.** While she's still there, ask everything you need in one message, restate the goal and what "done" means in one line each, then start in the same turn. Begin with the work every reading of the brief needs; when the brief forks, take one reading and make it the first line of your report. For non-trivial work, add the slice plan: the PR-stack table (see Stacked PRs) with rough line estimates. Skip the restatement for trivial fixes, or when she gave a detailed spec.
+
+**Decisions.** For reversible calls (design options, naming, PR splits, which fix), take the conventional, reversible option, record it under **Decisions I made** in the PR description and the report, and keep going. She overrides by replying. Any other "ask Saje" or "wait for approval" in these rules or in a skill means decide, record, continue, unless it's on the hard list.
+
+**The hard list waits for her:** merging, deleting work you didn't create (worktrees and branches of unmerged PRs included), force-pushing a branch someone else uses, prod or shared-infra changes, and anything that reaches a person. Questions go in text; a blocking `ask` form is for the hard list only, with the safe choice (don't do it) preselected. In omp an unanswered form submits its preselection after 10 minutes, and that auto-submit never counts as her approval.
+
+**No person hears from an AI.** Open every PR as a draft (`gh pr create --draft`); Saje marks it ready. No review requests, @mentions, replies to people, or Slack or Jira messages to others. Bots are fine (Agentic Review, codex, CI).
+
+**Blocked means parked.** When a real block stops a thread (a login only Saje can fix, a missing permission, a broken dependency), that thread stops: no other account, no skipped tests, hooks, or signing, and no retrying past once. Run `~/.pi/agent/scripts/away-check.sh` to find every broken login at once, put the exact fix under **Needs you**, and move to work the block doesn't touch.
+
+**Direction check at every PR boundary.** Before opening each PR, run the `direction-reviewer` agent with Saje's original words, your restatement, and the stack so far (no such agent here? brief a fresh subagent with `~/.omp/agent/agents/direction-reviewer.md` as its prompt). Correct course on **drifting**; on **wrong direction**, stop that line and put it under **Needs you**.
+
+**Stack cap.** At most 4 PRs Saje hasn't reviewed in one stack, or 8 when she asked for small auto-reviewable PRs. At the cap, switch to other work.
+
+**One agent per branch.** Before editing a worktree, check for another agent's work in it: uncommitted changes or pushes you didn't make. If you find either, leave it alone and note it under **Needs you**.
+
+**Ending a turn.** Finish everything that doesn't depend on Saje first. End with **Needs you** (hard-list approvals, decisions to confirm, replies to post, logins to fix), then what got done.
 
 # Vocabulary & Explanations
 
@@ -78,9 +92,9 @@ When scoping or planning any project/feature, break the work into small stacked 
 |----|------------------------|-----------|------------|
 | pr1 | ... | ~250 lines | — |
 
-**Execution-time gate:** when you finish a PR group, **STOP** — open the PR (use the `create-pr` skill) and don't start the next group until Saje says go.
+**Execution-time gate:** when you finish a PR group, open the PR (use the `create-pr` skill), run the post-push protocol, then start the next group as a stacked branch on it, up to the stack cap (see Away by Default). Saje reviews the stack bottom-up when she's back.
 
-**Scope-drift flag:** if you need to touch files outside the agreed slice, STOP and flag it ("needs files X/Y outside the slice — expand scope, or follow-up PR?") instead of silently growing the PR.
+**Scope drift:** when the work needs files outside the agreed slice, fold them in if it's a few on-topic lines, otherwise give them their own stacked PR. Either way, name the drift in the PR description and the report.
 - **OpenSpec ticks ride with the work.** When the project has an OpenSpec `tasks.md`, the PR that does a task also checks it off in the same diff, with evidence (dates, counts, IDs) for ops or E2E steps. Ops results, E2E evidence, and ticks a merged PR missed go into the next open PR that edits that `tasks.md`; a checklist-only PR is never the answer. If no task describes the PR's work, add one and check it.
 
 # Advisor Checkpoints
@@ -104,18 +118,16 @@ Pause for an advisor checkpoint in these circumstances. Use an available advisor
 2. **Triage failures before escalating:**
    - *Flaky/infra* (timeout, network, dead runner, known-flaky test): re-run the failed job **once** (`gh run rerun <run-id> --failed`). Passes → note it, continue. Fails the same way → treat as real.
    - *Real failure* (your change broke it): fix immediately and push the fix (re-triggers this protocol). Don't hand a fixable failure back to Saje.
-   - *Ambiguous / needs Saje's call*: bring it to Saje with the check name, log excerpt, and a recommendation.
+   - *Ambiguous / needs Saje's call*: add the check name, log excerpt, and your recommendation to the report's **Needs you** list, then keep going with the rest.
 
-3. **Auto-review your diff (major changes only** — new PR or ~50+ lines of real logic; skip typos/renames). Run the right reviewer: `go-code-reviewer` for Go, `dd:platform-security-reviewer` for security-sensitive code (auth, secrets, IAM, infra/access). Auto-fix obvious/safe issues and push; surface design-tradeoff findings to Saje with file:line and a recommendation.
+3. **Auto-review your diff (major changes only** — new PR or ~50+ lines of real logic; skip typos/renames). Run the right reviewer: `go-code-reviewer` for Go, `dd:platform-security-reviewer` for security-sensitive code (auth, secrets, IAM, infra/access). Auto-fix obvious/safe issues and push; list design-tradeoff findings under **Needs you** with file:line and a recommendation.
 
 4. **Address PR comments** (run the `$review-pr-comments` process unprompted):
    - *Bots* (codex, sonarcloud, codecov, github-actions, `*[bot]`): respond **definitively** — fix + reply, or reply why it's not applicable. Never leave an open question in a PR comment.
-   - *Humans*: do NOT auto-reply. Surface to Saje with the link, summary, recommendation, and a draft reply for approval.
+   - *Humans*: never post as Saje. Put the link, summary, recommendation, and a draft reply under **Needs you**, then keep working; she approves or posts when she's back.
 
 5. **Report back** in-session: what CI did (incl. re-runs), auto-review findings (fixed vs. needs-decision), comments handled, and anything needing Saje's attention. Bring issues proactively — she shouldn't have to ask "what's the status."
 
 # Execution Style
 - Maximize parallelism — use subagents, background agents, and parallel tool calls whenever possible.
 - Prefer launching multiple independent agents in one message over sequential execution.
-- **A question never stops the work.** Before asking Saje anything, start subagents or background jobs on every piece of work that doesn't depend on the answer, then ask. Prefer a non-blocking question (post it and keep working; her reply arrives as the next message) over a blocking form. Use a blocking form only when nothing else can move. For things only she can click (a 1Password prompt, a browser approval), tell her what to click and carry on.
-- **Don't end a turn with work left.** One item waiting on Saje isn't "done"; finish everything that doesn't depend on it first.

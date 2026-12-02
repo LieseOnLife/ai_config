@@ -25,9 +25,9 @@ The detailed Claude-to-Codex mapping and deliberate omissions are documented in 
 - Provider, model, thinking, and package defaults in `pi/settings.json`
 - MCP server config (Atlassian, Datadog, Slack, Google Workspace) in `pi/mcp.json`
 - Five lifecycle extensions ported from Claude hooks (worktree guard, PR size guard, terraform OTEL fix, auto-format-on-edit, post-push protocol), plus the `/snippets` prompt-snippets extension, in `pi/extensions/`
-- Subagent definitions (`advisor`, `bzl`, `coder`, `slack-scribe`) in `pi/agents/`
+- Subagent definitions (`advisor`, `bzl`, `coder`, `direction-reviewer`, `slack-scribe`) in `pi/agents/`
 - Slash-command prompt templates in `pi/prompts/`
-- Helper scripts (worktree context, morning routine, CI checks, Obsidian tooling) in `pi/scripts/`
+- Helper scripts (worktree context, morning routine, CI checks, the `away-check.sh` login check, Obsidian tooling) in `pi/scripts/`
 - Skills in `pi/skills/`, mostly ported from Claude
 
 Not backed up: credentials (`auth.json`, `models-store.json`), the model registry (`models.json`), MCP cache, installed npm packages, sessions, and trust decisions. Two directories belong to other installers and are excluded from both sync and install (so `install-pi.sh --delete` leaves them alone): `skills/openspec-*`, which `setup.sh` regenerates from the OpenSpec CLI, and `extensions/trajectory`, which the Trajectory installer owns. `sync-pi.sh` also drops Trajectory's machine-specific `trajectory` entry from `mcp.json` (requires `jq`).
@@ -52,7 +52,7 @@ Not backed up: Herdr's shipped layouts and mods (rewritten on every start), its 
 - Model roles, subagent model overrides, skill directories, extension paths, and UI defaults in `omp/agent/config.yml`
 - MCP server config (Atlassian, Datadog, Gmail, Google Calendar/Workspace, Slack) in `omp/agent/mcp.json`
 - Lifecycle extensions (worktree guard, PR size guard, post-push protocol, auto-format, terraform OTEL fix, prompt snippets, pi model/Baseten shims) in `omp/agent/extensions/` and shared helpers in `omp/agent/lib/`
-- Prompt templates in `omp/agent/prompts/`, subagent definitions (`advisor`, `bzl`, `coder`, `slack-scribe`) in `omp/agent/agents/`, domain rules in `omp/agent/rules/`, and auto-learned skills in `omp/agent/managed-skills/`
+- Prompt templates in `omp/agent/prompts/`, subagent definitions (`advisor`, `bzl`, `coder`, `direction-reviewer`, `reviewer-opus`, `slack-scribe`) in `omp/agent/agents/`, domain rules in `omp/agent/rules/`, and auto-learned skills in `omp/agent/managed-skills/`
 - Plugin and marketplace metadata (`omp/marketplaces.json`, `omp/plugins/*.json`), but not plugin contents
 
 Skills from `~/.pi/agent/skills` are loaded by omp through `config.yml` and are backed up under `pi/`. omp and pi also load skills from `~/repos/obsidian-vault-template/skills` (private repo `LieseOnLife/obsidian-vault-template`; clone it there). That repo owns the `new-obsidian-vault` skill, so it isn't copied here.
