@@ -3,22 +3,55 @@
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 
+function cleanLine(raw) {
+  return raw
+    .replace(/^\s*(?:#{1,6}\s+|>\s*(?:\[![^\]]*\]\s*)?|[-*+]\s+|\d+[.)]\s+|\|)/, "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function glanceLine(text) {
   if (typeof text !== "string") return "";
   let fenced = false;
   for (const raw of text.split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(raw)) { fenced = !fenced; continue; }
     if (fenced) continue;
-    const line = raw
-      .replace(/^\s*(?:#{1,6}\s+|>\s*(?:\[![^\]]*\]\s*)?|[-*+]\s+|\d+[.)]\s+|\|)/, "")
-      .replace(/\*\*|__|`/g, "")
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-      .replace(/\s+/g, " ")
-      .trim();
+    const line = cleanLine(raw);
     if (!line || /^[-|:\s]+$/.test(line) || line.startsWith("<")) continue;
     return line.length > 160 ? `${line.slice(0, 159)}…` : line;
   }
   return "";
+}
+
+function replyGlance(text) {
+  if (typeof text !== "string") return "";
+  const lines = text.split(/\r?\n/);
+  let fenced = false;
+  let table = false;
+  let last = "";
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    if (/^\s*(```|~~~)/.test(raw)) { fenced = !fenced; table = false; continue; }
+    if (fenced) continue;
+    if (table && raw.includes("|")) continue;
+    table = false;
+    if (raw.includes("|") && /^\s*\|?(?:\s*:?-+:?\s*\|)+(?:\s*:?-+:?\s*)?\|?\s*$/.test(lines[i + 1] ?? "")) {
+      table = true;
+      continue;
+    }
+    if (/^\s*\|/.test(raw)) continue;
+    const line = cleanLine(raw);
+    if (!line || /^[-|:\s]+$/.test(line) || line.startsWith("<")) continue;
+    last = line;
+  }
+  const match = last.match(/^(.*\?)([\s)*_'"‘’“”]*(?:(?:[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Emoji_Presentation}\u200D\uFE0E\uFE0F\u{1F3FB}-\u{1F3FF}])[\s)*_'"‘’“”]*)*)$/u);
+  if (!match) return glanceLine(text);
+  let question = "";
+  for (const part of new Intl.Segmenter("en", { granularity: "sentence" }).segment(match[1])) question = part.segment;
+  question = question.replace(/^.*[.!?][)"'‘’“”*_]*\s+(?=[a-z])/u, "");
+  return glanceLine(`❓ ${question.trim()}${match[2]}`);
 }
 
 function lastTranscriptReply(path) {
@@ -118,7 +151,7 @@ function run() {
       break;
     }
     case "Stop":
-      line = glanceLine(event.last_assistant_message || lastTranscriptReply(event.transcript_path));
+      line = replyGlance(event.last_assistant_message || lastTranscriptReply(event.transcript_path));
       break;
     default:
       return;
@@ -133,4 +166,4 @@ function run() {
 if (require.main === module) {
   try { run(); } catch { /* Glance must never interrupt the agent. */ }
 }
-module.exports = { glanceLine, lastTranscriptReply };
+module.exports = { glanceLine, replyGlance, lastTranscriptReply };
