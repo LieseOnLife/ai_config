@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # away-check.sh — Check every login and signing path an unattended agent needs.
 #
-# Usage: away-check.sh [--no-ws]
+# Usage: away-check.sh [--no-ws] [--logins]
 #   Run it before you leave, or when an agent hits an auth error, to see every
 #   broken login at once instead of one stop at a time.
 #   --no-ws: skip the Datadog Workspace checks (used when it runs on one).
+#   --logins: logins and signing only, on this machine (agent-supervisor.sh uses it).
 #
 # Prints one line per check: ✓ ok, ! warning, ✗ broken (with the fix).
 # Exit codes: 0 nothing broken, 1 at least one ✗.
@@ -14,10 +15,12 @@
 set -uo pipefail
 
 check_ws=true
+logins_only=false
 for arg in "$@"; do
   case "$arg" in
     --no-ws) check_ws=false ;;
-    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --logins) logins_only=true; check_ws=false ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "error: unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -84,24 +87,42 @@ if [[ "$(git config --get commit.gpgsign)" == true && "$(git config --get gpg.fo
   fi
 fi
 
-# Laptop: local agents stop when the Mac sleeps, and workspace notes reach the vault only
-# through vault-ws-sync.sh.
-if [[ "$(uname)" == Darwin ]]; then
+# A background job is healthy when it's installed and its last clean pass is under 30 min old.
+job_health() {  # <label> <installed?> <state dir> <script>
+  if ! $2; then bad "$1: not installed" "~/.pi/agent/scripts/$4 --install"
+  elif [[ -z "$(find "$3/last-ok" -mmin -30 2>/dev/null)" ]]; then
+    bad "$1: no clean pass in 30 min" "read $3/last-run.log, then run ~/.pi/agent/scripts/$4"
+  else ok "$1: last clean pass $(( ($(date +%s) - $(date -r "$3/last-ok" +%s)) / 60 )) min ago"; fi
+}
+launchd_has() { launchctl print "gui/$(id -u)/$1" >/dev/null 2>&1 && echo true || echo false; }
+cron_has() { crontab -l 2>/dev/null | grep -q "# $1" && echo true || echo false; }
+# Turns the supervisor saw cut off by a restart (Herdr re-ran the pane's command instead).
+lost_turns() {
+  local f="$HOME/.local/state/agent-supervisor/lost" session where
+  [[ -s "$f" ]] || return 0
+  while IFS=$'\t' read -r session where _; do
+    bad "lost turn in $where" "omp --restore '$session'  (in a terminal of its own)"
+  done <"$f"
+}
+
+# Laptop: local agents stop when the Mac sleeps, workspace notes reach the vault only through
+# vault-ws-sync.sh, and agent-supervisor.sh restarts agents that die.
+if ! $logins_only && [[ "$(uname)" == Darwin ]]; then
   if pmset -g batt | grep -q "AC Power"; then ok "power: on AC (local agents still stop if the lid closes)"
   else warn "power: on battery; local agents stop when the Mac sleeps, so run long work on the workspace"; fi
-  sync_state="$HOME/.local/state/vault-ws-sync"
-  if ! launchctl print "gui/$(id -u)/com.lieseonlife.vault-ws-sync" >/dev/null 2>&1; then
-    bad "vault sync to workspaces: not installed" "~/.pi/agent/scripts/vault-ws-sync.sh --install"
-  elif [[ -z "$(find "$sync_state/last-ok" -mmin -30 2>/dev/null)" ]]; then
-    bad "vault sync to workspaces: no clean pass in 30 min" "read $sync_state/last-run.log, then run ~/.pi/agent/scripts/vault-ws-sync.sh"
-  else ok "vault sync to workspaces: last clean pass $(( ($(date +%s) - $(date -r "$sync_state/last-ok" +%s)) / 60 )) min ago"; fi
+  job_health "vault sync to workspaces" "$(launchd_has com.lieseonlife.vault-ws-sync)" "$HOME/.local/state/vault-ws-sync" vault-ws-sync.sh
+  job_health "agent supervisor" "$(launchd_has com.lieseonlife.agent-supervisor)" "$HOME/.local/state/agent-supervisor" agent-supervisor.sh
+  lost_turns
 fi
 
-# On a workspace (the laptop runs this script here with --no-ws): is anything still using it?
-if ! $check_ws && [[ "$(uname)" == Linux ]]; then
+# On a workspace (the laptop runs this script here with --no-ws): is anything still using it,
+# and is its supervisor running?
+if ! $logins_only && ! $check_ws && [[ "$(uname)" == Linux ]]; then
   agents=$(pgrep -a -x omp | grep -vc __omp_worker_daemon)
   if (( agents > 0 )); then ok "agents: $agents omp session(s) running"
   else warn "agents: none running; if you're done here, pause it (workspaces pause <name>) or delete it"; fi
+  job_health "agent supervisor" "$(cron_has com.lieseonlife.agent-supervisor)" "$HOME/.local/state/agent-supervisor" agent-supervisor.sh
+  lost_turns
 fi
 
 # Datadog Workspaces: list every one, and run this same script on each running one in a login
