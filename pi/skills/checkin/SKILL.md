@@ -1,7 +1,7 @@
 ---
 name: checkin
-description: "Status of Saje's open work: \"where are we?\", \"wtf is going on\", \"what's open\", \"what needs me\". One workstream (this agent's Herdr space, or a named one): note, PR stack, OpenSpec, Jira, agents. Everything: every agent on every machine, sorted into stalled, needs Saje, working, safe to close."
-argument-hint: "Optional: a workstream/space name, or \"all\". Defaults to this agent's Herdr space; \"wtf is going on\" or \"what's open\" means all"
+description: "Status of Saje's open work: \"where are we?\", \"wtf is going on\", \"what's open\", \"what needs me\". By default, this agent's workstream (its Herdr space): note, PR stack, OpenSpec, Jira, agents. Asked across agents (\"all\", \"everything\"): every agent on every machine, sorted into stalled, needs Saje, working, safe to close."
+argument-hint: "Optional: a workstream/space name, or \"all\" for every agent. Defaults to this agent's Herdr space"
 ---
 
 # Check-in
@@ -10,7 +10,7 @@ Answer "where are we?" from live sources, never from chat memory. The output is 
 
 A **workstream** is a Herdr space named `Project: workstream` (e.g. `Pooling: fallback`); loose work lives in spaces with any other name. An **orchestrator** is a top-level agent terminal in that space.
 
-**One workstream or everything?** "all", "everything", "wtf is going on", "what's open", "what do I have open", or a question with no space in reach → **Everything** (the section below). A space name, or "this one" → steps 1–4.
+**This workstream or everything?** By default, the workstream of the agent she's talking to, even for "wtf is going on" or "what's open": steps 1–4. Only "all", "everything", "across agents", or "every agent" → **Everything** (the section below).
 
 ## 1. Find the workstream
 - Argument given → that space name.
