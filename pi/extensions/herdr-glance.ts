@@ -135,8 +135,11 @@ function questionSentence(raw: string): string | undefined {
       }
       if (char === "?" && (code || quote || depth)) (hiddenQuestions ??= new Set()).add(i);
       if (code) continue;
-      const apostrophe = (char === "'" || char === "’") && i > 0 && /[\p{L}\p{N}]/u.test(raw[i - 1]) && /[\p{L}\p{N}]/u.test(raw[i + 1] ?? "");
-      if (quote) { if (char === quote && !apostrophe) quote = ""; continue; }
+      // A letter before ' makes it an apostrophe, not an opening quote (users' list); inside a quote,
+      // only a letter on both sides (What's) keeps it from closing the quote.
+      const apostrophe = (char === "'" || char === "’") && i > 0 && /[\p{L}\p{N}]/u.test(raw[i - 1]);
+      const contraction = apostrophe && /[\p{L}\p{N}]/u.test(raw[i + 1] ?? "");
+      if (quote) { if (char === quote && !contraction) quote = ""; continue; }
       if (char === "(") { depth += 1; continue; }
       if (char === ")") { if (depth) depth -= 1; continue; }
       if (!apostrophe && (char === '"' || char === "'" || char === "“" || char === "‘")) {
@@ -263,8 +266,10 @@ export function replyGlance(text: unknown): string {
       for (const part of new Intl.Segmenter("en", { granularity: "sentence" }).segment(line)) {
         const match = waitingPhrase.exec(part.segment);
         const conditional = match && /^(?:once|when|after)\b/i.test(match[0]);
-        const pending = /\b(?:i['’]ll|i will|i can|we can|ready to|paused|let me know|waiting)\b/i.test(part.segment);
-        if (match && (!conditional || pending) && !/\b(?:nothing|none|neither|never|no longer|not|no|\w+n['’]t)\b/i.test(part.segment.slice(0, match.index))) {
+        const pending = /\b(?:i['’]ll|i will|we['’]ll|we will|i can|we can|ready|happy to|paused|let me know|waiting)\b|^\s*will\b/i.test(part.segment);
+        // Negation counts only in the clause right before the phrase: "I haven't pushed yet — I'll push once you confirm" still waits.
+        const clause = part.segment.slice(0, match?.index ?? 0).split(/[,;:—–]|\s-\s|\b(?:so|and|but)\b/i).pop() ?? "";
+        if (match && (!conditional || pending) && !/\b(?:nothing|none|neither|never|no longer|not|no|\w+n['’]t)\b/i.test(clause)) {
           waiting = part.segment.replace(sentenceStart, "").trim();
           break;
         }
