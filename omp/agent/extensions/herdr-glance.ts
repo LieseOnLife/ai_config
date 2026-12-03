@@ -67,6 +67,20 @@ function isTableSeparator(raw: string): boolean {
   return text.split("|").every((cell) => /^:?-+:?$/.test(cell.trim()));
 }
 
+function truncateLine(line: string): string {
+  if (line.length > MAX) {
+    const suffix = line.match(/\bneeds you:\s*\d+$/i);
+    const index = suffix?.index ?? 0;
+    if (suffix && index > 0 && /[\s·]/.test(line[index - 1])) {
+      const ending = "… · " + suffix[0];
+      const prefix = line.slice(0, index).trimEnd().replace(/·$/, "").trimEnd();
+      if (ending.length <= MAX) return prefix.slice(0, MAX - ending.length).trimEnd() + ending;
+    }
+    return line.slice(0, MAX - 1) + "…";
+  }
+  return line;
+}
+
 export function glanceLine(text: unknown): string {
   if (typeof text !== "string") return "";
   let fence = "";
@@ -76,17 +90,7 @@ export function glanceLine(text: unknown): string {
     if (fence || isThematic(raw)) continue;
     const line = cleanLine(raw);
     if (!line || /^[-|:\s]+$/.test(line) || line.startsWith("<")) continue;
-    if (line.length > MAX) {
-      const suffix = line.match(/\bneeds you:\s*\d+$/i);
-      const index = suffix?.index ?? 0;
-      if (suffix && index > 0 && /[\s·]/.test(line[index - 1])) {
-        const ending = "… · " + suffix[0];
-        const prefix = line.slice(0, index).trimEnd().replace(/·$/, "").trimEnd();
-        if (ending.length <= MAX) return prefix.slice(0, MAX - ending.length).trimEnd() + ending;
-      }
-      return line.slice(0, MAX - 1) + "…";
-    }
-    return line;
+    return truncateLine(line);
   }
   return "";
 }
@@ -114,6 +118,7 @@ function questionSentence(raw: string): string | undefined {
   const lastQuestion = raw.lastIndexOf("?");
   if (lastQuestion < 0 || !questionSuffix(raw.slice(lastQuestion + 1))) return undefined;
   let question = lastQuestion;
+  let hiddenQuestions: Set<number> | undefined;
   if (/[`"'“‘(\\]/.test(raw.slice(0, lastQuestion))) {
     let quote = "";
     let depth = 0;
@@ -121,6 +126,11 @@ function questionSentence(raw: string): string | undefined {
     question = -1;
     for (let i = 0; i < raw.length; i += 1) {
       const char = raw[i];
+      if (!code && char === "\\") {
+        if (raw[i + 1] === "?") (hiddenQuestions ??= new Set()).add(i + 1);
+        i += 1;
+        continue;
+      }
       if (char === "`") {
         let end = i + 1;
         while (raw[end] === "`") end += 1;
@@ -130,11 +140,12 @@ function questionSentence(raw: string): string | undefined {
         i = end - 1;
         continue;
       }
-      if (code || (i > 0 && raw[i - 1] === "\\")) continue;
-      if (quote) { if (char === quote) quote = ""; continue; }
+      if (char === "?" && (code || quote || depth)) (hiddenQuestions ??= new Set()).add(i);
+      if (code) continue;
+      const apostrophe = (char === "'" || char === "’") && i > 0 && /[\p{L}\p{N}]/u.test(raw[i - 1]) && /[\p{L}\p{N}]/u.test(raw[i + 1] ?? "");
+      if (quote) { if (char === quote && !apostrophe) quote = ""; continue; }
       if (char === "(") { depth += 1; continue; }
       if (char === ")") { if (depth) depth -= 1; continue; }
-      const apostrophe = (char === "'" || char === "’") && i > 0 && /[\p{L}\p{N}]/u.test(raw[i - 1]);
       if (!apostrophe && (char === '"' || char === "'" || char === "“" || char === "‘")) {
         quote = char === "“" ? "”" : char === "‘" ? "’" : char;
         continue;
@@ -144,15 +155,25 @@ function questionSentence(raw: string): string | undefined {
   }
   if (question < 0 || !questionSuffix(raw.slice(question + 1))) return undefined;
   const prefix = cleanLine(raw.slice(0, question + 1));
-  const masked = prefix.replace(/\?(?!$|[\s)\]}>'"‘’“”*_]|\p{Extended_Pictographic}|\p{Emoji_Presentation})/gu, "\uE000");
+  const maskedPrefix = hiddenQuestions
+    ? cleanLine(raw.slice(0, question + 1).replace(/\?/g, (mark, index) => hiddenQuestions?.has(index) ? "\uE000" : mark))
+    : prefix;
+  const masked = maskedPrefix.replace(/\?(?!$|[\s)\]}>'"‘’“”*_]|\p{Extended_Pictographic}|\p{Emoji_Presentation})/gu, "\uE000");
   let sentence = "";
+  let sentenceMask = "";
   for (const part of new Intl.Segmenter("en", { granularity: "sentence" }).segment(masked)) {
     const segment = prefix.slice(part.index, part.index + part.segment.length);
-    sentence = /(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e)|\b[A-Z])\.\s*$/i.test(sentence)
-      ? sentence + segment : segment;
+    if (/(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e)|\b[A-Z])\.\s*$/i.test(sentence)) {
+      sentence += segment;
+      sentenceMask += part.segment;
+    } else {
+      sentence = segment;
+      sentenceMask = part.segment;
+    }
   }
   const suffix = raw.slice(question + 1).replace(/\*\*|__|`/g, "");
-  return sentence.replace(sentenceStart, "").trim() + suffix;
+  const start = sentenceMask.match(sentenceStart)?.[0].length ?? 0;
+  return sentence.slice(start).trim() + suffix;
 }
 
 function shortLabel(label: string): boolean {
@@ -166,6 +187,7 @@ export function replyGlance(text: unknown): string {
   let table = false;
   let inAsks = false;
   let sectionSeen = false;
+  let blankAfterItem = false;
   let bulletIndent: number | undefined;
   let first = "";
   let last = "";
@@ -194,7 +216,7 @@ export function replyGlance(text: unknown): string {
     if (/^\s*\|/.test(raw) || /^\s*>/.test(raw)) continue;
     if (isThematic(raw)) { inAsks = false; continue; }
     const trimmed = raw.trim();
-    if (!trimmed) continue;
+    if (!trimmed) { if (sectionSeen) blankAfterItem = true; continue; }
     const line = cleanLine(raw);
     if (!line || /^[-|:\s]+$/.test(line) || line.startsWith("<")) continue;
     const bullet = raw.match(/^([ \t]*)(?:[-*+]|\d+[.)])\s+(\S.*)$/);
@@ -213,19 +235,25 @@ export function replyGlance(text: unknown): string {
           const label = trimmed.slice(2, end).trim();
           const rest = trimmed.slice(end + 2).trim();
           if (!rest) heading = label;
-          else if (label.endsWith(":")) { heading = label.slice(0, -1); inline = rest; }
-          else if (rest.startsWith(":")) { heading = label; inline = rest.slice(1).trim(); }
+          else if (label.endsWith(":") && /\s/.test(trimmed[end + 2])) { heading = label.slice(0, -1); inline = rest; }
+          else if (rest.startsWith(":") && (rest.length === 1 || /\s/.test(rest[1]))) { heading = label; inline = rest.slice(1).trim(); }
         }
       } else {
         const colon = trimmed.indexOf(":");
-        if (colon > 0) {
+        if (colon > 0 && (colon === trimmed.length - 1 || /\s/.test(trimmed[colon + 1]))) {
           const label = trimmed.slice(0, colon).trim();
           if (shortLabel(label)) { heading = label; inline = trimmed.slice(colon + 1).trim(); }
         }
       }
     }
-    if (heading) {
-      inAsks = asksHeading.test(cleanLine(heading));
+    const headingText = heading ? cleanLine(heading) : "";
+    const retrospective = /^(?:per|based on|following|after|from|regarding)\b/i.test(headingText);
+    const headingIsAsks = !retrospective && asksHeading.test(headingText);
+    if (heading && inline && inAsks && !headingIsAsks && !retrospective && !blankAfterItem) {
+      addAsk(raw);
+      sectionSeen = true;
+    } else if (heading) {
+      inAsks = headingIsAsks;
       sectionSeen = false;
       bulletIndent = undefined;
       if (inline) { if (inAsks) addAsk(inline); inAsks = false; }
@@ -241,21 +269,24 @@ export function replyGlance(text: unknown): string {
     if (!waiting && waitingPhrase.test(line)) {
       for (const part of new Intl.Segmenter("en", { granularity: "sentence" }).segment(line)) {
         const match = waitingPhrase.exec(part.segment);
-        if (match && !/\b(?:nothing|no longer|not|don['’]t|doesn['’]t|no)\b/i.test(part.segment.slice(0, match.index))) {
+        const conditional = match && /^(?:once|when|after)\b/i.test(match[0]);
+        const pending = /\b(?:i['’]ll|i will|i can|we can|ready to|paused|let me know|waiting)\b/i.test(part.segment);
+        if (match && (!conditional || pending) && !/\b(?:nothing|none|neither|never|no longer|not|no|\w+n['’]t)\b/i.test(part.segment.slice(0, match.index))) {
           waiting = part.segment.replace(sentenceStart, "").trim();
           break;
         }
       }
     }
+    blankAfterItem = false;
     if (!first) first = line;
     last = raw;
   }
   const question = questionSentence(last);
   if (question) return glanceLine("❓ " + question);
-  if (/\bneeds you:\s*\d+\b/i.test(first)) return glanceLine(first);
+  if (/\bneeds you:\s*\d+\b/i.test(first)) return truncateLine(first);
   if (askCount) return glanceLine("❓ " + (askCount > 1 ? askCount + " asks: " : "") + (firstQuestion || firstAsk));
   if (waiting) return glanceLine("❓ " + waiting);
-  return glanceLine(first);
+  return truncateLine(first);
 }
 
 export function lastReplyText(messages: unknown): string {
