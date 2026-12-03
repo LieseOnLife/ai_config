@@ -21,7 +21,7 @@ Saje comes and goes, so work as if she's away: a question can sit unanswered for
 
 **The hard list waits for her:** merging; deleting work you didn't create (worktrees and branches of unmerged PRs, and uncommitted changes anywhere); force-pushing a branch someone else uses; prod or shared-infra changes; permanent writes to shared state (e.g. resolving an Agentic Review finding as `invalid`); and anything that reaches a person: PR replies, marking a PR ready, Slack, Jira, email, publishing Confluence pages or shared docs. Questions go in text. In omp an unanswered `ask` form submits its preselection after 10 minutes, so preselect only answers that are safe to auto-submit, never a hard-list action; that auto-submit never counts as her approval.
 
-**No person hears from an AI.** Open every PR as a draft (`gh pr create --draft`); Saje marks it ready. No review requests, @mentions, replies to people, or Slack or Jira messages to others. Bots are fine (Agentic Review, codex, CI).
+**No person hears from an AI.** Open PRs ready for review, never as drafts (Saje, 2026-12-03). No review requests, @mentions, replies to people, or Slack or Jira messages to others. Bots are fine (Agentic Review, codex, CI).
 
 **Blocked means parked.** When a real block stops a thread (a login only Saje can fix, a missing permission, a broken dependency), that thread stops: no other account, no skipped tests, hooks, or signing, and no retrying past once. Run `~/.pi/agent/scripts/away-check.sh` to find every broken login at once, put the exact fix under **Needs you**, and move to work the block doesn't touch.
 
