@@ -27,7 +27,7 @@ Every implementation plan opens with a PR-stack table. Group tasks by PR boundar
 | pr1 | ... | ~250 lines | — | auto |
 
 ## Execution-time gate
-When a PR group is finished, open the PR as a draft (`create-pr` skill), run the post-push protocol, then start the next group as a stacked branch on it. Stop at 4 PRs Saje hasn't reviewed, or 8 when she asked for small auto-reviewable PRs, and switch to other work. Saje reviews the stack bottom-up when she's back.
+When a PR group is finished, open the PR ready for review (`create-pr` skill), run the post-push protocol, then start the next group as a stacked branch on it. Stop at 4 PRs Saje hasn't reviewed, or 8 when she asked for small auto-reviewable PRs, and switch to other work. Saje reviews the stack bottom-up when she's back.
 
 ## Scope drift
 Need files outside the agreed slice? Fold them in if it's a few on-topic lines, otherwise give them their own stacked PR. Either way, name the drift in the PR description and the report.
