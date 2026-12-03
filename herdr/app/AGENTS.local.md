@@ -15,7 +15,7 @@
 - **Spaces:** `Project: workstream` (e.g. `Pooling: fallback`) for project work. Loose tasks get a plain name (ticket key or short title). All daily rituals (`/morning`, `/evening`, `/weekly`) run in one space named `Rituals`. **Ask Saje before renaming a space** (agents and the sidebar both); tabs and panes may be named or renamed freely, without asking.
 - **Orchestrators** (top-level agents in a space): name the pane `<workstream>-lead` for the long-lived one and `<workstream>-<job>` for short-lived ones (e.g. `fb-lead`, `fb-pr7b-comments`). Subagents stay hidden.
 - **Registry (optional):** a space can link to any Obsidian note in `~/Obsidian/Tech-2` (project, task, Topic, FAFO, …) through flat, typed properties (`herdr_spaces` list, `herdr_prefix` text, `herdr_openspec` text, `herdr_links` list; Obsidian has no map or nested-list properties). Types are registered in the vault's `.obsidian/types.json`. Workstreams without a note group by their `Project:` name prefix (e.g. `FAFO: herdr-mods`). Schema: the herdr-workstreams README. Project data never goes in ai_config.
-- **Deep status:** the `/checkin` skill (any OMP orchestrator) answers "where are we?" for its space.
+- **Status:** the `/wtf` skill (any OMP orchestrator) answers "where are we?" for its space, or for every agent when asked for all.
 
 ## Outsourcing to the workspace (machine `ws`)
 `ws` is Saje's Datadog Workspace `saje-liese` (Linux, home `/home/bits`, repos under `~/dd/`, omp at `/home/bits/.local/bin/omp` with her ai_config). Setup, gotchas and status: the Obsidian note `[[🛰️ Herdr Remote Workspaces]]`.
