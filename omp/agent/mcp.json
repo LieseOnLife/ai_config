@@ -42,7 +42,7 @@
       "args": [
         "mcp"
       ],
-      "command": "/Users/saje.liese/.pi/agent/extensions/trajectory/bin/trajectory"
+      "command": "/usr/local/bin/trajectory"
     },
     "datadog-golden": {
       "type": "http",
