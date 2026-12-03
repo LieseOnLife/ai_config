@@ -96,6 +96,14 @@ job_health() {  # <label> <installed?> <state dir> <script>
 }
 launchd_has() { launchctl print "gui/$(id -u)/$1" >/dev/null 2>&1 && echo true || echo false; }
 cron_has() { crontab -l 2>/dev/null | grep -q "# $1" && echo true || echo false; }
+# Turns the supervisor saw cut off by a restart (Herdr re-ran the pane's command instead).
+lost_turns() {
+  local f="$HOME/.local/state/agent-supervisor/lost" session where
+  [[ -s "$f" ]] || return 0
+  while IFS=$'\t' read -r session where _; do
+    bad "lost turn in $where" "omp --restore '$session'  (in a terminal of its own)"
+  done <"$f"
+}
 
 # Laptop: local agents stop when the Mac sleeps, workspace notes reach the vault only through
 # vault-ws-sync.sh, and agent-supervisor.sh restarts agents that die.
@@ -104,6 +112,7 @@ if ! $logins_only && [[ "$(uname)" == Darwin ]]; then
   else warn "power: on battery; local agents stop when the Mac sleeps, so run long work on the workspace"; fi
   job_health "vault sync to workspaces" "$(launchd_has com.lieseonlife.vault-ws-sync)" "$HOME/.local/state/vault-ws-sync" vault-ws-sync.sh
   job_health "agent supervisor" "$(launchd_has com.lieseonlife.agent-supervisor)" "$HOME/.local/state/agent-supervisor" agent-supervisor.sh
+  lost_turns
 fi
 
 # On a workspace (the laptop runs this script here with --no-ws): is anything still using it,
@@ -113,6 +122,7 @@ if ! $logins_only && ! $check_ws && [[ "$(uname)" == Linux ]]; then
   if (( agents > 0 )); then ok "agents: $agents omp session(s) running"
   else warn "agents: none running; if you're done here, pause it (workspaces pause <name>) or delete it"; fi
   job_health "agent supervisor" "$(cron_has com.lieseonlife.agent-supervisor)" "$HOME/.local/state/agent-supervisor" agent-supervisor.sh
+  lost_turns
 fi
 
 # Datadog Workspaces: list every one, and run this same script on each running one in a login
