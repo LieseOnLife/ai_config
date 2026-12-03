@@ -1,7 +1,7 @@
 /**
  * PR Size Guard
  *
- * When `gh pr create` would open a PR larger than Saje's budget (400 lines /
+ * When `gh pr create` would open a PR larger than Saje's budget (550 lines /
  * 10 files), surfaces the size and asks for confirmation before proceeding.
  * Ported from ~/.claude/hooks/pr-size-guard.sh (Claude PreToolUse:Bash).
  *
@@ -10,7 +10,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const MAX_LINES = 400;
+const MAX_LINES = 550;
 const MAX_FILES = 10;
 
 /** Extract a leading `cd <path> && ...` so we measure the right repo. */

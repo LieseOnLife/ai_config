@@ -167,7 +167,7 @@ git machete github create-pr
 ```
 
 When to split:
-- PR exceeds ~400 lines of changes
+- PR exceeds ~550 lines of changes
 - Multiple logical units of work
 - Changes span unrelated areas of the codebase
 - Easier to review in smaller chunks

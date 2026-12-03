@@ -98,10 +98,10 @@ git worktree add ../${REPO}-worktrees/feature-name saje/feature-name       # exi
 When scoping or planning any project/feature, break the work into small stacked PRs by default:
 - Each PR has one clear, independently reviewable purpose — a coherent unit of value, not just "a layer".
 - **Slice vertically, not horizontally.** Each PR delivers one behavior end-to-end (model + handler + test for one capability), NOT "all the models" then "all the handlers". Vertical slices are independently reviewable and reveal intent.
-- Target ~200-400 lines of diff per PR; smaller is better. PRs build in sequence; each merges independently once its parent lands.
+- Target ~200-550 lines of diff per PR; smaller is better. PRs build in sequence; each merges independently once its parent lands.
 - Branches: `saje/feature-name-pr1`, `-pr2`, etc.
 
-**Plan-time gate (HARD — no code without it):** every implementation plan MUST open with a PR-stack table. Group tasks by PR boundary and end each group with an explicit "Open PR" step. **If any PR row estimates >400 lines, split it before writing code.** (A `pr-size-guard` extension warns on `gh pr create` over 400 lines / 10 files.)
+**Plan-time gate (HARD — no code without it):** every implementation plan MUST open with a PR-stack table. Group tasks by PR boundary and end each group with an explicit "Open PR" step. **If any PR row estimates >550 lines, split it before writing code.** (A `pr-size-guard` extension warns on `gh pr create` over 550 lines / 10 files.)
 
 | PR | Purpose (one behavior) | Est. diff | Depends on |
 |----|------------------------|-----------|------------|
