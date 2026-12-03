@@ -1,10 +1,10 @@
 ---
-name: checkin
+name: wtf
 description: "Status of Saje's open work: \"where are we?\", \"wtf is going on\", \"what's open\", \"what needs me\". By default, this agent's workstream (its Herdr space): note, PR stack, OpenSpec, Jira, agents. Asked across agents (\"all\", \"everything\"): every agent on every machine, sorted into stalled, needs Saje, working, safe to close."
 argument-hint: "Optional: a workstream/space name, or \"all\" for every agent. Defaults to this agent's Herdr space"
 ---
 
-# Check-in
+# wtf: status check
 
 Answer "where are we?" from live sources, never from chat memory. The output is a status Saje reads in under a minute; she decides, you don't act.
 
@@ -53,7 +53,7 @@ herdr_links:                 # List: epics, docs, anything else
 **Next:** <the single next step you'd take>.
 **Drift:** <note/OpenSpec/Jira saying something PRs contradict>; omit when none.
 ```
-Every claim traces to a source you read this run; mark anything inferred `[INFERENCE]`. Editing the note, ticking OpenSpec, or replying on PRs happens only when Saje asks after reading the check-in.
+Every claim traces to a source you read this run; mark anything inferred `[INFERENCE]`. Editing the note, ticking OpenSpec, or replying on PRs happens only when Saje asks after reading the status.
 
 ## Everything
 Every agent Saje has open, on every machine, in one table. Skip steps 1–4.
