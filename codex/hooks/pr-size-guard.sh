@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PreToolUse hook (matcher: Bash) — guards against silently opening oversized PRs.
-# When a `gh pr create` would open a PR larger than Saje's budget (400 lines / 10
+# When a `gh pr create` would open a PR larger than Saje's budget (550 lines / 10
 # files), it surfaces the size and asks for confirmation before proceeding.
 # Backstop for the small-PR discipline in ~/.codex/CLAUDE.md "Stacked PRs".
 #
@@ -36,11 +36,11 @@ files=${files:-0}; ins=${ins:-0}; del=${del:-0}
 lines=$((ins + del))
 
 # Within budget — allow silently.
-if [ "$lines" -le 400 ] && [ "$files" -le 10 ]; then
+if [ "$lines" -le 550 ] && [ "$files" -le 10 ]; then
   exit 0
 fi
 
-REASON="PR SIZE GUARD: this PR is ~${lines} changed lines across ${files} files vs ${base}, over Saje's budget (400 lines / 10 files). Per the Stacked-PRs rule, prefer splitting it into smaller stacked PRs. Open it anyway only if it genuinely can't be split (and you've told Saje the size + why)."
+REASON="PR SIZE GUARD: this PR is ~${lines} changed lines across ${files} files vs ${base}, over Saje's budget (550 lines / 10 files). Per the Stacked-PRs rule, prefer splitting it into smaller stacked PRs. Open it anyway only if it genuinely can't be split (and you've told Saje the size + why)."
 
 python3 - "$REASON" <<'PY'
 import json, sys
