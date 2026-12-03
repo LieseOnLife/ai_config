@@ -1,19 +1,21 @@
 ---
 name: checkin
-description: "Workstream check-in: \"where are we?\" for the Herdr space this agent runs in. Pulls the registry note, PR stack, OpenSpec tasks, Jira, and sibling orchestrators into one status: what moved, what needs Saje, what's next."
-argument-hint: "Optional workstream/space name; defaults to this agent's Herdr space"
+description: "Status of Saje's open work: \"where are we?\", \"wtf is going on\", \"what's open\", \"what needs me\". One workstream (this agent's Herdr space, or a named one): note, PR stack, OpenSpec, Jira, agents. Everything: every agent on every machine, sorted into stalled, needs Saje, working, safe to close."
+argument-hint: "Optional: a workstream/space name, or \"all\". Defaults to this agent's Herdr space; \"wtf is going on\" or \"what's open\" means all"
 ---
 
 # Check-in
 
-Answer "where are we?" for one workstream from live sources, never from chat memory. The output is a status Saje reads in under a minute; she decides, you don't act.
+Answer "where are we?" from live sources, never from chat memory. The output is a status Saje reads in under a minute; she decides, you don't act.
 
 A **workstream** is a Herdr space named `Project: workstream` (e.g. `Pooling: fallback`); loose work lives in spaces with any other name. An **orchestrator** is a top-level agent terminal in that space.
+
+**One workstream or everything?** "all", "everything", "wtf is going on", "what's open", "what do I have open", or a question with no space in reach → **Everything** (the section below). A space name, or "this one" → steps 1–4.
 
 ## 1. Find the workstream
 - Argument given → that space name.
 - Otherwise read this terminal's space: `hc get "$HC_TERMINAL_ID" --json | jq -r '.labels.where // empty'` gives `Space / Tab`; the space is the part before ` / `.
-- Neither works (not in the Herdr app) → ask Saje which workstream, then stop.
+- Neither works (not in the Herdr app) → run **Everything** instead.
 
 ## 2. Find its registry note
 The registry is flat, typed Obsidian properties on any note in the `~/Obsidian/Tech-2` vault: project and task notes, Topics, FAFO notes, anything (Obsidian properties are text or lists, never maps). Many workstreams have no note at all; for those, the space name's `Project:` prefix is the only grouping.
@@ -52,3 +54,32 @@ herdr_links:                 # List: epics, docs, anything else
 **Drift:** <note/OpenSpec/Jira saying something PRs contradict>; omit when none.
 ```
 Every claim traces to a source you read this run; mark anything inferred `[INFERENCE]`. Editing the note, ticking OpenSpec, or replying on PRs happens only when Saje asks after reading the check-in.
+
+## Everything
+Every agent Saje has open, on every machine, in one table. Skip steps 1–4.
+
+1. **List terminals.** `hc ls --json` on the laptop lists every machine; remote ones appear as `ws/tN`. Keep `state == "live"`.
+2. **Read each one.** `hc get <address> --json` gives `.labels.where` (`Space / Tab`), `.labels["workstreams.glance"]` (the agent's status line), `.foreground.name` (what's running), and `.status.state`.
+3. **Name what blocks it.** For `blocked`, or a `❓` status line too short to act on, read the screen: `hc read <address>` (last ~15 lines). An open dialog, a permission prompt, or a question is the blocker; quote it.
+4. **Logins.** Run `~/.pi/agent/scripts/away-check.sh` and keep its `✗` lines (broken logins, lost turns, stale background jobs).
+5. **Sort** each terminal into one bucket:
+   - **Stalled:** waiting on a dialog or prompt nobody will answer (e.g. a guard extension's menu), or `blocked` for over an hour.
+   - **Needs you:** a `❓` question, `🅿️` parked, or `✅ done` with `needs you: n > 0`.
+   - **Waiting on others:** reviews, CI, or deploys the status line names.
+   - **Working:** `working`, including this session.
+   - **Safe to close:** `✅ done` with nothing needing her, `idle` agents whose work another agent took over, and bare shells (`zsh`) with nothing running.
+
+Report:
+```
+<N> terminals, <M> agents: <one sentence on what needs her most>.
+
+**Stalled:** <terminal, space, what it's stuck on, the fix>; omit when none.
+
+**Needs you**
+| Where | Terminal | What it's waiting on |
+|---|---|---|
+
+**Waiting on others:** <…> · **Working:** <…> · **Safe to close:** <…>
+**Broken:** <away-check ✗ lines>; omit when none.
+```
+End by asking which to take first. Closing terminals, answering agents, or fixing stalls happens only when she says so.
