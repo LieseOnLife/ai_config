@@ -163,7 +163,7 @@ git machete discover
 git machete traverse
 
 # Create GitHub PRs for the entire stack
-git machete github create-pr --draft
+git machete github create-pr
 ```
 
 When to split:
@@ -203,10 +203,10 @@ Use the template, adapting sections as needed:
 - Keep it scannable
 
 ### Step 5: Create PR
-Open it as a draft, with no reviewers: Saje marks it ready, so no person hears from an AI.
+Open it ready for review, never as a draft (Saje, 2026-12-03), and add no reviewers, so no person hears from an AI.
 
 ```bash
-gh pr create --draft --title "<title>" --body "$(cat <<'EOF'
+gh pr create --title "<title>" --body "$(cat <<'EOF'
 <description>
 EOF
 )"

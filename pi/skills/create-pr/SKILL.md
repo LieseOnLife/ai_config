@@ -163,7 +163,7 @@ git machete discover
 git machete traverse
 
 # Create GitHub PRs for the entire stack
-git machete github create-pr --draft
+git machete github create-pr
 ```
 
 When to split:
@@ -213,10 +213,10 @@ Use the template, adapting sections as needed:
 ### Step 5: Create PR
 > **🔑 GitHub account by repo:** repos owned by **`LieseOnLife`** (e.g. `LieseOnLife/ai_config`) use **`LieseOnLife`**. **Every other repo** (`dd-source`, `cloud-inventory`, anything under `DataDog`/`ddoghq`) uses **`saje-liese_ddog`**. Switch with `gh auth switch --user saje-liese_ddog` (or `--user LieseOnLife`) before running any `gh` command, and confirm with `gh auth status`.
 
-Open it as a draft, with no reviewers: Saje marks it ready, so no person hears from an AI.
+Open it ready for review, never as a draft (Saje, 2026-12-03), and add no reviewers, so no person hears from an AI.
 
 ```bash
-gh pr create --draft --title "<title>" --body "$(cat <<'EOF'
+gh pr create --title "<title>" --body "$(cat <<'EOF'
 <description>
 EOF
 )"
