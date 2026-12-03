@@ -256,8 +256,20 @@ The Daily Note template automatically embeds `![[YYYY-MM-DD - Slack Summary]]` o
 
 If the Slack Summary file already exists for today, warn and ask whether to overwrite or skip.
 
+### Step 6.5: Check for a Newer GPT on the Gateway
+Agents are pinned to GPT models on the Datadog AI gateway (`ai-gw-openai`), and the gateway adds OpenAI's new releases days or weeks after OpenAI ships them. Catch the day it does:
+
+1. **List the gateway's GPT models:** `omp models refresh`, then `omp models find gpt-`.
+2. **List the pins:** `grep -rn 'ai-gw-openai/openai/gpt-' ~/.omp/agent/config.yml ~/.omp/agent/agents ~/.pi/agent/agents`.
+3. **A new release has landed** when the gateway's newest GPT version is higher than every pin's. The version is the number after `gpt-`: `gpt-6.2-sol` is 6.2, `gpt-6-astra` is 6. Comparing against the newest pin leaves an older variant alone when the next release skipped it, the way GPT-6.1 had no Astra.
+4. **When one has landed,** open one ai_config PR (follow the `ai-config-pr` skill) that moves every pin to the new release. First check that no open ai_config PR already does.
+   - Keep each pin's variant (`gpt-6.1-sol` → `gpt-6.2-sol`) and its thinking suffix (`:max`). When the new release has no variant of that name, pick by OpenAI's description of each variant, and record the choice under **Decisions I made** in the PR.
+   - Before editing, check that each new model answers through the gateway: `omp -p --no-session --model <model> "Reply with exactly: OK"` prints `OK`.
+   - Edits to `config.yml` and the agent files take effect in new omp and pi sessions; say so in the PR.
+5. **Report** one line for the final reply: `GPT pins current (newest on gateway: <model>)`, or the PR link with each move (`coder: gpt-6.1-terra → gpt-6.2-…`).
+
 ### Step 7: Done
-Do **not** offer to post the standup to Slack. Include Step 1's meeting list and Step 1.5's notes report in the final reply.
+Do **not** offer to post the standup to Slack. Include Step 1's meeting list, Step 1.5's notes report and Step 6.5's GPT pin line in the final reply.
 
 ## Channel Configuration
 To update channels, edit this file directly. The three tiers are:
