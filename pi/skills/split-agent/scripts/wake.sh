@@ -12,6 +12,8 @@ line=$(mline)
 [[ -n "$line" ]] || { echo "no Herdr machine named $machine" >&2; exit 2; }
 host=${line%% *}
 [[ "${line#* }" == connected ]] && exit 0
+# Drop agent-supervisor's pause mark first, so Herdr's ssh (through ws-proxy.sh) may connect again.
+rm -f "$HOME/.local/state/ws-pool/paused-$host"
 command -v workspaces >/dev/null && workspaces resume "$host" </dev/null >&2 \
   || { echo "$machine is ${line#* } and couldn't be resumed" >&2; exit 2; }
 connected=false

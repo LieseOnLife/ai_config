@@ -14,8 +14,16 @@
 #   - omp is parked (🅿️ glance) for 30+ minutes and `away-check.sh --logins` passes: one nudge
 #     to retry, per distinct glance line.
 #   - omp has been working on one turn for 2+ hours: logged, never interrupted.
-# On the laptop it also resumes a paused Datadog Workspace whose agents were working in the last
-# 24 hours (at most once per 12 hours), so its own supervisor can carry on.
+# On the laptop it also manages Saje's Datadog Workspaces (Herdr machines like ws, ws2, ws3):
+#   - resumes a paused workspace whose agents were working in the last 24 hours (at most once per
+#     12 hours), so its own supervisor can carry on;
+#   - pauses a running workspace after 2 hours with nothing to wait for: no agent working (or 🔁
+#     waiting on its background jobs), none waiting on Saje (an ask, a ❓/🅿️/[ALERT] glance), no
+#     program running in a shell. A resume re-runs every pane's command, so it never pauses one
+#     with a pane that started an agent on a prompt, except a split-agent brief (which checks its
+#     status file first). It marks the pause in ~/.local/state/ws-pool/ so ws-proxy.sh keeps
+#     Herdr's background ssh from resuming it at once. Opt out per workspace:
+#     touch $STATE/no-pause-<name>. AGENT_SUPERVISOR_PAUSE_AFTER changes the 2 hours.
 # Log: ~/.local/state/agent-supervisor/last-run.log; last-ok is touched after a clean pass.
 
 set -uo pipefail
@@ -64,7 +72,7 @@ EOF
     else crontab -l 2>/dev/null | grep -v "# $LABEL" | crontab -; fi
     echo "uninstalled"; exit ;;
   --dry-run) dry=true ;;
-  -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   "") ;;
   *) echo "error: unknown argument: $1" >&2; exit 2 ;;
 esac
@@ -78,7 +86,7 @@ if ! mkdir "$STATE/lock" 2>/dev/null; then
 fi
 echo $$ >"$STATE/lock/pid"
 trap 'rm -rf "$STATE/lock"' EXIT
-for f in restores nudged parked-since working-since sessions lost ws-working ws-resumed; do touch "$STATE/$f"; done
+for f in restores nudged parked-since working-since sessions lost ws-working ws-resumed ws-busy; do touch "$STATE/$f"; done
 # The log appends every pass; start over once it passes 1 MB.
 [[ -n "$(find "$STATE/last-run.log" -size +1024k 2>/dev/null)" ]] && : >"$STATE/last-run.log"
 export PATH="$PATH:$TOOLS_PATH"   # the caller's tools win; these fill gaps (cron, launchd)
@@ -218,19 +226,73 @@ done 4<"$STATE/lost"
 $dry || awk -v keep="${seen_addrs:-}" 'index(keep, " " $1 " ") > 0' "$STATE/sessions" | save "$STATE/sessions"
 
 # Laptop only: resume a paused workspace whose agents were working in the 24 hours before it
-# went quiet, once per stretch of work. Opt out per workspace: touch $STATE/no-resume-<name>.
+# went quiet, once per stretch of work, and pause one that has had nothing to do for a while.
+# Opt out per workspace: touch $STATE/no-resume-<name> or $STATE/no-pause-<name>.
 if [[ "$(uname)" == Darwin ]] && command -v workspaces >/dev/null; then
   machines=$(hc machine ls --json 2>/dev/null </dev/null | jq -r '.machines[] | "\(.name) \(.host) \(.state)"')
+  pause_after=${AGENT_SUPERVISOR_PAUSE_AFTER:-7200}
+  WS_MARKS="$HOME/.local/state/ws-pool"; mkdir -p "$WS_MARKS"
+  workspaces list >"$STATE/workspaces.out" 2>&1 </dev/null; listed=$?
+  ws_state() { awk -v h="$1" 'f && NF >= 4 && $1 == h { print $3; exit } /^NAME/ { f = 1 }' "$STATE/workspaces.out"; }
+  # Rules over hc get terminals. active: working, or a 🔁 glance (its turn ended while background
+  # jobs or subagents run). busy: active, or waiting on Saje (the needs-you rule matches the
+  # sidebar's), or a program other than a shell in a terminal no agent reports on.
+  WS_JQ='def st: if (.status | type) == "object" then .status.state else (.status // "") end;
+    def glance: .labels["workstreams.glance"] // "" | sub("^\\s+"; "");
+    def active: st == "working" or (glance | startswith("🔁"));
+    def busy: st as $s | glance as $g | (.foreground.name // "") as $f
+      | active or $s == "blocked" or ($g | test("^(❓|🅿|🚨|❗)|needs you(:\\s*[1-9]| now)"; "i"))
+      or ($s == "" and $f != "" and ($f | test("^-?(zsh|bash|fish|sh|dash|ksh)$") | not));
+    def agentcli: split("/") | last | IN("omp", "pi", "claude", "codex");
+    def reruns_prompt: (.argv // []) as $a | ([$a | to_entries[] | select(.value | agentcli) | .key] | first) as $i
+      | $i != null and any($a[$i + 1:][]; (startswith("-") | not)
+        and (test("^Read \\S*/\\.local/state/split/[A-Za-z0-9._-]+\\.md and follow it\\.$") | not));'
   while read -r -u 5 machine host mstate; do
-    [[ -n "$host" && "$mstate" == connected ]] || continue
-    # Connected: remember whether its agents are working right now (idle clears the record).
+    [[ -n "$host" ]] || continue
+    # Not reachable (paused, or a dropped link): when it's back, its quiet clock starts over.
+    if [[ "$mstate" != connected ]]; then $dry || drop ws-busy "$host "; continue; fi
+    # hc ls has no labels, foreground or argv; hc get has them, one terminal at a time.
+    addrs=$(jq -r --arg m "$machine/" '.terminals[] | select(.state == "live" and (.address | startswith($m))) | .address' <<<"$terminals")
+    details=$(while read -r a; do [[ -z "$a" ]] || hc get "$a" --json </dev/null 2>/dev/null; done <<<"$addrs" | jq -s .)
+    # hc get missed a terminal: count it busy and keep the records as they are.
+    if [[ "$(jq length <<<"$details")" != "$(grep -c . <<<"$addrs")" ]]; then
+      $dry || { drop ws-busy "$host "; echo "$host $now" >>"$STATE/ws-busy"; }
+      continue
+    fi
+    # Remember whether its agents are working right now (idle clears the record).
     $dry || drop ws-working "$host "
-    if jq -e --arg m "$machine/" '[.terminals[] | select(.state == "live" and (.address | startswith($m))
-          and (((.status | type) == "object" and .status.state == "working") or .status == "working"))] | length > 0' <<<"$terminals" >/dev/null; then
+    if jq -e "$WS_JQ"' any(.[]; active)' <<<"$details" >/dev/null; then
       $dry || echo "$host $now" >>"$STATE/ws-working"
     fi
+    # Busy: something there still needs time or an answer.
+    if jq -e "$WS_JQ"' any(.[]; busy)' <<<"$details" >/dev/null; then
+      $dry || { drop ws-busy "$host "; echo "$host $now" >>"$STATE/ws-busy"; }
+      continue
+    fi
+    busy=$(awk -v h="$host" '$1 == h { print $2; exit }' "$STATE/ws-busy")
+    # First sight: start its quiet clock now, so a new workspace gets the full window.
+    [[ -n "$busy" ]] || { $dry || echo "$host $now" >>"$STATE/ws-busy"; continue; }
+    (( now - busy >= pause_after )) && [[ ! -e "$STATE/no-pause-$host" ]] || continue
+    # Only a running Datadog Workspace: other Herdr machines aren't ours to pause.
+    (( listed == 0 )) && [[ "$(ws_state "$host")" == PROVISIONED ]] || continue
+    # Resume re-runs every pane's command. A pane that started an agent with a prompt would get
+    # that prompt again, unless it's a split-agent brief, which checks its status file first.
+    unsafe=$(jq -r "$WS_JQ"' [.[] | select(reruns_prompt) | .address] | join(" ")' <<<"$details")
+    if [[ -n "$unsafe" ]]; then
+      say "workspace $host ($machine): idle, but not pausing: $unsafe would re-run its first prompt on resume (close it to allow a pause)"
+      continue
+    fi
+    say "workspace $host ($machine): nothing to wait for since $(date -r "$busy" '+%H:%M'); pausing it (opt out: touch $STATE/no-pause-$host)"
+    # The mark keeps Herdr's and wmux's background ssh from resuming it (ws-proxy.sh).
+    $dry || touch "$WS_MARKS/paused-$host"
+    if act workspaces pause "$host"; then
+      # Idle now, so drop its working record too: the resume below is for workspaces paused mid-work.
+      $dry || { touch "$WS_MARKS/paused-$host"; drop ws-busy "$host "; drop ws-working "$host "; }
+    else
+      rm -f "$WS_MARKS/paused-$host"
+    fi
   done 5< <(printf '%s\n' "$machines")
-  if workspaces list >"$STATE/workspaces.out" 2>&1 </dev/null; then
+  if (( listed == 0 )); then
     while read -r -u 6 host wstate; do
       [[ "$wstate" == PAUSED && ! -e "$STATE/no-resume-$host" ]] || continue
       worked=$(awk -v h="$host" '$1 == h { print $2; exit }' "$STATE/ws-working")
@@ -239,6 +301,7 @@ if [[ "$(uname)" == Darwin ]] && command -v workspaces >/dev/null; then
       # Once per stretch of work: not again until its agents are seen working after this resume.
       [[ -z "$resumed" ]] || (( resumed < worked && now - resumed >= 43200 )) || continue
       say "workspace $host: paused while its agents were working; resuming it (opt out: touch $STATE/no-resume-$host)"
+      $dry || rm -f "$WS_MARKS/paused-$host"
       act workspaces resume "$host" && ! $dry && { drop ws-resumed "$host "; echo "$host $now" >>"$STATE/ws-resumed"; }
     done 6< <(awk 'f && NF >= 4 { print $1, $3 } /^NAME/ { f = 1 }' "$STATE/workspaces.out")
   else
