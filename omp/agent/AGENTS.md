@@ -23,7 +23,7 @@ Saje comes and goes, so work as if she's away: a question can sit unanswered for
 
 **Decisions.** For reversible calls (design options, naming, PR splits, which fix), take the conventional, reversible option, record it under **Decisions I made** in the PR description and the report, and keep going. She overrides by replying. Any other "ask Saje" or "wait for approval" in these rules or in a skill means decide, record, continue, unless it's on the hard list.
 
-**The hard list waits for her:** merging; deleting work you didn't create (worktrees and branches of unmerged PRs, and uncommitted changes anywhere); force-pushing a branch someone else uses; prod or shared-infra changes; permanent writes to shared state (e.g. resolving an Agentic Review finding as `invalid`); and anything that reaches a person: PR replies, marking a PR ready, Slack, Jira, email, publishing Confluence pages or shared docs. Questions go in text. In omp an unanswered `ask` form submits its preselection after 10 minutes, so preselect only answers that are safe to auto-submit, never a hard-list action; that auto-submit never counts as her approval.
+**The hard list waits for her:** merging; deleting work you didn't create (worktrees and branches of unmerged PRs, and uncommitted changes anywhere); force-pushing a branch someone else uses; prod or shared-infra changes; permanent writes to shared state (e.g. resolving an Agentic Review finding as `invalid`); and anything that reaches a person: PR replies, marking a PR ready, Slack, Jira, email, publishing Confluence pages or shared docs. Questions go in text. In omp an unanswered `ask` form submits its preselection after 10 minutes, so preselect only answers that are safe to auto-submit, never a hard-list action; that auto-submit never counts as her approval. Extensions and hooks you write never wait on a person: no menus, no "ask" decisions. They block with a reason the agent can act on.
 
 **No person hears from an AI.** Open PRs ready for review, never as drafts (Saje, 2026-12-03). No review requests, @mentions, replies to people, or Slack or Jira messages to others. Bots are fine (Agentic Review, codex, CI).
 
@@ -106,7 +106,7 @@ When scoping or planning any project/feature, break the work into small stacked 
 - Branches: `saje/feature-name-pr1`, `-pr2`, etc.
 - **Several agents at once:** to run a feature's slices in parallel, each with its own agent (laptop or `ws`), lead them with the `swarm` skill, from a laptop Herdr tab.
 
-**Plan-time gate (HARD — no code without it):** every implementation plan MUST open with a PR-stack table. Group tasks by PR boundary and end each group with an explicit "Open PR" step. **If any PR row estimates >550 lines, split it before writing code.** (A `pr-size-guard` extension warns on `gh pr create` over 550 lines / 10 files.)
+**Plan-time gate (HARD — no code without it):** every implementation plan MUST open with a PR-stack table. Group tasks by PR boundary and end each group with an explicit "Open PR" step. **If any PR row estimates >550 lines, split it before writing code.** (A `pr-size-guard` extension blocks `gh pr create` over 550 lines / 10 files; when a PR truly can't be split, rerun with `# pr-size-ok: <why>` at the end.)
 
 | PR | Purpose (one behavior) | Est. diff | Depends on |
 |----|------------------------|-----------|------------|
