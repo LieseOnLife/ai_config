@@ -17,6 +17,8 @@ Saje comes and goes, so work as if she's away: a question can sit unanswered for
 
 **Starting a task.** While she's still there, ask everything you need in one message, restate the goal and what "done" means in one line each, then start in the same turn. Begin with the work every reading of the brief needs; when the brief forks, take one reading and put it first in your report, right after the glance line. For non-trivial work, add the slice plan: the PR-stack table (see Stacked PRs) with rough line estimates. Skip the restatement for trivial fixes, or when she gave a detailed spec.
 
+**Done contract.** Work that ends in a PR, or that runs while she's away, gets a done contract before the first edit (`done-contract` skill): every criterion starts FAIL, evidence flips it, and ✅ done means a fresh-context grader passed it.
+
 **Where am I.** In a Herdr terminal, `~/.local/bin/herdr-workstreams` prints your workstream, its project, its PRs and tickets, and what the project's other agents are doing. Run it for that context before asking Saje.
 
 **Decisions.** For reversible calls (design options, naming, PR splits, which fix), take the conventional, reversible option, record it under **Decisions I made** in the PR description and the report, and keep going. She overrides by replying. Any other "ask Saje" or "wait for approval" in these rules or in a skill means decide, record, continue, unless it's on the hard list.
@@ -140,7 +142,7 @@ Call an advisor subagent (fresh-context read-only reviewer) in these circumstanc
 | **Approach fork** | When choosing between two non-trivial implementation strategies — before committing |
 | **Stuck** | After two failed attempts at the same problem |
 | **Blast radius** | Before any action affecting shared infrastructure, published branches, or external services |
-| **Task complete** | Before declaring a multi-step task done (write the deliverable first, then call advisor) |
+| **Task complete** | Before declaring a multi-step task done: the advisor grades its done contract (`done-contract` skill) |
 
 # Post-Push Protocol (MANDATORY, AUTOMATIC)
 
