@@ -33,16 +33,16 @@ Done when the table covers the whole Ask and every row says FAIL.
 ## 2. Earn each PASS
 Flip a row to PASS right after you open its evidence, and write what you saw: the command plus the output line that proves it, a `path:line`, or a URL. Tag it with the commit it was taken at (`@<short sha>`). A later commit that changes the same code sends that row back to FAIL until you check again.
 
-A row you can't check from here (it needs prod, or Saje's eyes) stays FAIL with the reason, and goes under **Needs you**.
+A row you can't check from here (it needs prod, or Saje's eyes) stays FAIL with the reason. The task can't be ✅ done while it's open: it ends 🅿️ parked, with that row under **Needs you**.
 
-Done when every row is PASS, or FAIL with a reason only Saje can resolve.
+Done when every row is PASS, or the only FAIL rows are ones only Saje can check.
 
 ## 3. Grade
 Spawn the `advisor` agent as the grader (on a harness without it, a fresh subagent with read-only tools). Its brief:
 
 - the contract's path and full text;
 - repo, worktree path, base, HEAD sha, and PR URL;
-- this instruction: "Grade this done contract. For every row, open the evidence yourself and re-run any cheap read-only check. Answer each row CONFIRMED, REJECTED (why), or UNVERIFIED (why). Then compare the Ask with the table and list anything it misses. End with one line: `VERDICT: PASS` only when every row is CONFIRMED, or FAIL with a reason only Saje can resolve, and nothing is missing. Otherwise `VERDICT: FAIL`."
+- this instruction: "Grade this done contract. For every row, open the evidence yourself and re-run any cheap read-only check. Answer each row CONFIRMED, REJECTED (why), or UNVERIFIED (why). Then compare the Ask with the table and list anything it misses. End with one line: `VERDICT: PASS` only when every row is CONFIRMED and nothing is missing. Otherwise `VERDICT: FAIL`."
 
 Write the grader's row results and its verdict line under `## Verdict`, with the HEAD sha it graded.
 
@@ -50,4 +50,5 @@ Done when the verdict is in the file.
 
 ## 4. Act on the verdict
 - **`VERDICT: PASS`:** report ✅ done, with the graded table in the PR description under `✅ Done contract`. The PR description is the lasting record; the state file is scratch.
-- **Anything else** (a FAIL verdict, a REJECTED or UNVERIFIED row, a missing criterion, a grader that errored or gave no verdict line): keep working. Fix, earn the rows again, grade again at the new HEAD. After a third FAIL verdict, park: a 🅿️ glance, and the open rows under **Needs you**.
+- **`VERDICT: FAIL` whose only open rows are ones only Saje can check:** report 🅿️ parked, with those rows under **Needs you** and the graded table in the PR description. After she checks them, earn the rows and grade again.
+- **Anything else** (a REJECTED or UNVERIFIED row you can check, a missing criterion, a grader that errored or gave no verdict line): keep working. Fix, earn the rows again, grade again at the new HEAD. After a third FAIL verdict, park: a 🅿️ glance, and the open rows under **Needs you**.
