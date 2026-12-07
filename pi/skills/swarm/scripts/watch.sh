@@ -4,9 +4,9 @@
 #
 # Watch file: one running slice per line, fields separated by spaces:
 #   <target> <status file> <lines already handled> [<condition already handled>]
-#   t7 /tmp/split-pool-pr1.status.md 1
-#   ws/t12 /tmp/split-pool-pr2.status.md 2 blocked
-# A target with a machine prefix (ws/t12) has its status file on that machine.
+#   t7 /Users/saje.liese/.local/state/split/pool-pr1.status.md 1
+#   ws2/t12 /home/bits/.local/state/split/pool-pr2.status.md 2 blocked
+# A target with a machine prefix (ws2/t12) has its status file on that machine; give absolute paths.
 #
 # Events, one line each, then exit 0:
 #   new <target> lines=<n>: <new status lines, joined with " | ">
