@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { anthropicMessagesApi } from "@oh-my-pi/pi-ai";
+import { anthropicMessagesApi, type AnthropicOptions, type Model } from "@oh-my-pi/pi-ai";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 
 /**
@@ -65,15 +65,22 @@ export default function piModels(pi: ExtensionAPI) {
 	for (const [name, config] of Object.entries(providers)) {
 		// omp's registerProvider omits `auth`, so anthropic-messages providers default to
 		// isOAuth=true and send Claude Code OAuth betas AI Gateway rejects with 400.
-		if (config.api === "anthropic-messages" && !config.oauth && !config.stream) {
+		const models = config.models ?? [];
+		const allAnthropic =
+			models.length > 0
+				? models.every(m => (m.api ?? config.api) === "anthropic-messages")
+				: config.api === "anthropic-messages";
+		if (allAnthropic && !config.oauth && !config.stream) {
 			const { betas, headers } = extractAnthropicBetas(config.headers);
 			pi.registerProvider(name, {
 				...config,
 				headers,
 				stream: (model, context, options) => {
-					const mergedBetas = betas.length > 0 ? mergeBetas(betas, options?.betas) : options?.betas;
-					return anthropicMessagesApi().stream(model, context, {
-						...options,
+					const anthropicOptions = options as AnthropicOptions | undefined;
+					const mergedBetas =
+						betas.length > 0 ? mergeBetas(betas, anthropicOptions?.betas) : anthropicOptions?.betas;
+					return anthropicMessagesApi().stream(model as Model<"anthropic-messages">, context, {
+						...anthropicOptions,
 						isOAuth: false,
 						...(mergedBetas !== undefined ? { betas: mergedBetas } : {}),
 					});
