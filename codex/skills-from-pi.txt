@@ -14,3 +14,5 @@ iterative-pr-review
 people-interactions
 snippet
 done-contract
+split-agent
+swarm
