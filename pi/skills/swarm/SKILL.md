@@ -53,10 +53,11 @@ It prints one event and exits:
 
 - **`new <target> lines=<n>: …`** with a `blocked:` line: answer an interface or scope question from the board with `hc send <target> "<answer>"`. If the answer changes an interface, update the board and tell every slice that relies on it. A question only Saje can answer: the slice parks, its dependents are held, and the question goes under **Needs you**.
 - **`new … done: <PR URL>`:** check the PR yourself before believing it: `gh pr view <PR> --json state,headRefOid,body` shows `VERDICT: PASS` graded at the current `headRefOid` with no FAIL, REJECTED or UNVERIFIED rows, and `gh pr checks <PR>` passes everything except human-approval gates (`devflow/mergegate`). Then mark it done and go to step 4. Anything less: send it back with the open items.
-- **`gone <target>`:** the slice's terminal ended. Read its last screen (`hc read <target>`), then hand the slice off again or park it.
+- **`gone <target>`:** hc says the slice's terminal ended. Read its last screen (`hc read <target>`), then hand the slice off again or park it.
+- **`unreachable <target>`:** hc couldn't look at it three passes in a row. Find out why (`hc machine ls`, `hc ls`) before anything else: the slice may still be running behind a dropped link, and a second agent on its branch breaks one agent per branch.
 - **`blocked <target>: …`:** it waits on a dialog or shows 🅿️ without a status line. Read its screen and answer, or park it.
 
-After each event, set that slice's handled lines to `<n>` (or its condition to `gone`/`blocked`; back to `-` once it moves on), remove done or parked slices from the watch file, and start the watcher again while any slice is running.
+After each event, set that slice's handled lines to `<n>` (or its condition to `gone`, `unreachable` or `blocked`; back to `-` once it moves on), remove done or parked slices from the watch file, and start the watcher again while any slice is running.
 
 ## 4. Unlock dependents and keep the stacks clean
 - A slice whose upstream is done becomes ready: hand it off (step 2) on top of the upstream's branch.

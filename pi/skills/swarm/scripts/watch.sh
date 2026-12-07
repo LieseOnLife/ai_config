@@ -10,17 +10,22 @@
 #
 # Events, one line each, then exit 0:
 #   new <target> lines=<n>: <new status lines, joined with " | ">
-#   gone <target>              the terminal isn't live any more
+#   gone <target>              hc says the terminal isn't live any more
+#   unreachable <target>       hc couldn't look at it for 3 passes in a row (a dropped link, a
+#                              removed terminal): find out which before handing the slice off again
 #   blocked <target>: <glance> Herdr says it waits on someone (an ask dialog, or a 🅿️ glance)
-# After handling an event, set that slice's handled lines to <n>, or its condition to gone/blocked,
-# and start the watcher again. A condition clears itself from the file's point of view once the
-# slice moves on; reset the field to "-" when you send the slice back to work.
+# After handling an event, set that slice's handled lines to <n>, or its condition to
+# gone/unreachable/blocked, and start the watcher again. Reset the condition to "-" once the
+# slice moves on or you send it back to work.
 set -uo pipefail
 
 file=${1:-}
 interval=${2:-60}
 [[ -r "$file" ]] || { echo "usage: watch.sh <watch file> [seconds]" >&2; exit 2; }
 [[ "$interval" =~ ^[0-9]+$ ]] || { echo "seconds must be a whole number" >&2; exit 2; }
+# Consecutive failed looks per target, one file each (bash 3.2 has no associative arrays).
+fails=$(mktemp -d) || exit 2
+trap 'rm -rf "$fails"' EXIT
 
 status_lines() {  # <target> <status file> → its lines, or nothing when it doesn't exist yet
   if [[ "$1" == */* ]]; then
@@ -41,7 +46,14 @@ while :; do
       echo "new $target lines=$count: $(printf '%s\n' "$content" | tail -n +"$((handled + 1))" | paste -sd '|' - | sed 's/|/ | /g')"
       exit 0
     fi
-    info=$(hc get "$target" --json 2>/dev/null </dev/null) || info=""
+    key=${target//\//_}
+    if ! info=$(hc get "$target" --json 2>/dev/null </dev/null) || [[ -z "$info" ]]; then
+      n=$(( $(cat "$fails/$key" 2>/dev/null || echo 0) + 1 ))
+      echo "$n" >"$fails/$key"
+      (( n >= 3 )) && [[ "${seen:-}" != unreachable ]] && { echo "unreachable $target"; exit 0; }
+      continue
+    fi
+    rm -f "$fails/$key"
     state=$(jq -r '.state // empty' <<<"$info" 2>/dev/null)
     if [[ "$state" != live ]]; then
       [[ "${seen:-}" == gone ]] || { echo "gone $target"; exit 0; }
