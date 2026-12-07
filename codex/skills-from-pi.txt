@@ -13,3 +13,4 @@ create-pr
 iterative-pr-review
 people-interactions
 snippet
+done-contract
