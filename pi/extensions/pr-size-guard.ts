@@ -2,7 +2,10 @@
  * PR Size Guard
  *
  * When `gh pr create` would open a PR larger than Saje's budget (550 lines /
- * 10 files), surfaces the size and asks for confirmation before proceeding.
+ * 10 files), blocks the command and tells the agent why. It never opens a
+ * menu: a menu waits forever when nobody is at the laptop (one agent sat 22
+ * hours on it). The agent splits the PR, or, when it truly can't be split,
+ * reruns the command with `# pr-size-ok: <why>` at the end.
  * Ported from ~/.claude/hooks/pr-size-guard.sh (Claude PreToolUse:Bash).
  *
  * Backstop for the small-PR discipline in AGENTS.md "Stacked PRs".
@@ -12,6 +15,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const MAX_LINES = 550;
 const MAX_FILES = 10;
+/** `# pr-size-ok: <why>` on the command: the agent's stated reason it can't split. */
+const OVERRIDE = /#\s*pr-size-ok:\s*\S/;
 
 /** Extract a leading `cd <path> && ...` so we measure the right repo. */
 function extractCwd(command: string): string | undefined {
@@ -59,24 +64,16 @@ export default function (pi: ExtensionAPI) {
     const del = Number(stat.match(/(\d+) deletion/)?.[1] ?? 0);
     const lines = ins + del;
 
-    // Within budget — allow silently.
+    // Within budget, or the agent says why it can't be split: allow.
     if (lines <= MAX_LINES && files <= MAX_FILES) return undefined;
+    if (OVERRIDE.test(command)) return undefined;
 
     const reason =
       `PR SIZE GUARD: this PR is ~${lines} changed lines across ${files} files vs ${base}, ` +
-      `over Saje's budget (${MAX_LINES} lines / ${MAX_FILES} files). Per the Stacked-PRs rule, ` +
-      `prefer splitting it into smaller stacked PRs. Open it anyway only if it genuinely can't be split ` +
-      `(and you've told Saje the size + why).`;
-
-    if (ctx.hasUI) {
-      const choice = await ctx.ui.select(
-        `⚠️ ${reason}`,
-        ["Split into smaller PRs", "Open anyway"],
-      );
-      if (choice !== "Open anyway") return { block: true, reason: "Cancelled — split the PR instead" };
-      return undefined;
-    }
-    // Non-interactive: block so it surfaces.
+      `over Saje's budget (${MAX_LINES} lines / ${MAX_FILES} files). Split it into smaller stacked PRs ` +
+      `(stacked-prs skill). Only if it genuinely can't be split (generated code, file moves, an unsafe ` +
+      `intermediate state), rerun the same command with \`# pr-size-ok: <why>\` at the end, and put the ` +
+      `size and the why in the PR description and your report.`;
     return { block: true, reason };
   });
 }
