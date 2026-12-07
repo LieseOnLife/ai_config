@@ -100,7 +100,7 @@ When scoping or planning any project/feature, break the work into small stacked 
 - Target ~200-550 lines of diff per PR; smaller is better. PRs build in sequence; each merges independently once its parent lands.
 - Branches: `saje/feature-name-pr1`, `-pr2`, etc.
 
-**Plan-time gate (HARD — no code without it):** every implementation plan MUST open with a PR-stack table. Group tasks by PR boundary and end each group with an explicit "Open PR" step. **If any PR row estimates >550 lines, split it before writing code.**
+**Plan-time gate (HARD — no code without it):** every implementation plan MUST open with a PR-stack table. Group tasks by PR boundary and end each group with an explicit "Open PR" step. **If any PR row estimates >550 lines, split it before writing code.** (A `pr-size-guard` hook blocks `gh pr create` over 550 lines / 10 files; when a PR truly can't be split, rerun with `# pr-size-ok: <why>` at the end.)
 
 | PR | Purpose (one behavior) | Est. diff | Depends on |
 |----|------------------------|-----------|------------|

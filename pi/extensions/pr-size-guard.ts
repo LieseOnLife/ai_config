@@ -15,8 +15,9 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const MAX_LINES = 550;
 const MAX_FILES = 10;
-/** `# pr-size-ok: <why>` on the command: the agent's stated reason it can't split. */
-const OVERRIDE = /#\s*pr-size-ok:\s*\S/;
+/** `# pr-size-ok: <why>` on the command: the agent's stated reason it can't split.
+ *  Spaces and tabs only, so an empty marker can't borrow the next line as its reason. */
+const OVERRIDE = /#[ \t]*pr-size-ok:[ \t]*[^\s]/;
 
 /** Extract a leading `cd <path> && ...` so we measure the right repo. */
 function extractCwd(command: string): string | undefined {
