@@ -11,7 +11,7 @@ Hand one piece of work to a new agent in its own tab. This is a **full handoff**
 **On the workspace** (Saje says to outsource it, or the laptop is busy): run it on the Herdr machine `ws` with `--machine ws` (step 2). Paths in the brief are paths on `ws` (repos live under `/home/bits/dd/`), and the status file lives there too: read it with `hc exec --on ws cat /tmp/split-<slug>.status.md`. `agent://` doesn't reach `ws`; the ping line in `~/.config/herdr-app/AGENTS.local.md` takes its place.
 
 ## 1. Write the brief
-Pick a short kebab-case slug for the work (`theme`, `pr7b-comments`). Delete any old `/tmp/split-<slug>.status.md`, then write `/tmp/split-<slug>.md` with every section below; a section with nothing to say gets "none", never silence.
+Pick a short kebab-case slug for the work (`theme`, `pr7b-comments`). Delete any old `/tmp/split-<slug>.status.md` (on `ws`, there too: `hc exec --on ws rm -f /tmp/split-<slug>.status.md`), then write `/tmp/split-<slug>.md` with every section below; a section with nothing to say gets "none", never silence.
 
 ```markdown
 # <one-line title>
@@ -58,13 +58,13 @@ Run the launcher with the same agent CLI you are running in (`omp`, `pi`, `claud
 - `--folder` defaults to your working directory; pass the repo the work lives in.
 - Tab name: the slug, or `<workstream>-<job>` inside a Herdr workstream space. Tabs need no permission to name.
 - Saje asked for a new Herdr space: add `--new-space "Project: workstream"` (Herdr only).
-- On the workspace: `--machine ws`, with `--new-space` and `--folder` set to the repo there (`/home/bits/dd/dd-source`). The launcher copies the brief to the same path on `ws` and prints the target as `ws/<terminal>`. For the PR to show under the workstream, the remote agent opens a tab in its worktree (`AGENTS.local.md` says how).
+- On the workspace: make the worktree there first, so the space opens in it and its PR shows under the workstream: `hc exec --on ws --timeout 300 sh -c 'cd /home/bits/dd/<repo> && git fetch -q origin && git worktree add -q ../<repo>-worktrees/<name> -b saje/<name> origin/<base>'` (`<base>` is `main`, or the upstream slice's branch). Then pass `--machine ws --new-space "Project: workstream" --folder /home/bits/dd/<repo>-worktrees/<name>`, and say in the brief that the worktree exists. The launcher copies the brief to the same path on `ws` and prints the target as `ws/<terminal>`.
 - **Exit 3** (no supported host: a plain terminal, Zed): show Saje the printed command and ask whether she'll run it or wants it run as a background subagent of yours.
   - She runs it: tell her the brief path; steps 3 and 4 are hers.
   - Subagent: give it the brief as its whole task, tell Saje it's running, and skip steps 3 and 4. It is still a handoff.
 
 ## 3. Confirm it started
-Wait for `started` in one command: `for i in $(seq 60); do grep -q started /tmp/split-<slug>.status.md 2>/dev/null && break; sleep 2; done`. On `ws`, run the same loop there: `hc exec --on ws sh -c 'for i in $(seq 60); do grep -q started /tmp/split-<slug>.status.md 2>/dev/null && exit 0; sleep 2; done; exit 1'`. Found: go to step 4. Not found after 2 minutes: look at the tab (`hc read <target> | tail` in Herdr, `tmux capture-pane -p -t <target> | tail` in tmux; ask Saje to look in Ghostty or iTerm), report what you see, and stop there. A claude or codex tab often waits on a folder-trust or approval prompt that only Saje can answer.
+Wait for `started` in one command: `for i in $(seq 60); do grep -q started /tmp/split-<slug>.status.md 2>/dev/null && break; sleep 2; done`. On `ws`, run the same loop there: `hc exec --on ws --timeout 130 sh -c 'for i in $(seq 60); do grep -q started /tmp/split-<slug>.status.md 2>/dev/null && exit 0; sleep 2; done; exit 1'`. Found: go to step 4. Not found after 2 minutes: look at the tab (`hc read <target> | tail` in Herdr, `tmux capture-pane -p -t <target> | tail` in tmux; ask Saje to look in Ghostty or iTerm), report what you see, and stop there. A claude or codex tab often waits on a folder-trust or approval prompt that only Saje can answer.
 
 ## 4. Hand off
 Tell Saje in one line: the tab name and where it opened, and the brief path. From then on, a report from the new agent (a message, or a status line Saje asks about) gets relayed to Saje in one line; the work stays with the new agent.
