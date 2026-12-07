@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Open a new tab running an agent CLI whose first message is "Read <brief> and follow it."
 # Usage: open-tab.sh --agent <cli> --brief <path> --name <tab name>
-#                    [--folder <dir>] [--new-space <name>] [--host herdr|tmux|ghostty|iterm]
+#                    [--folder <dir>] [--new-space <name>] [--machine <herdr machine>] [--host herdr|tmux|ghostty|iterm]
+# --machine runs the agent on another Herdr machine (e.g. ws): it needs --new-space and --folder,
+# copies the brief to the same path there, and prints the target as <machine>/<terminal>.
 # Prints "host=<host> target=<id>" on success.
 # Exit 3: no supported host; prints the launch command for a person to run.
 set -euo pipefail
 
-agent="" brief="" name="" folder="$PWD" new_space="" host=""
+agent="" brief="" name="" folder="" new_space="" host="" machine=""
 while (($#)); do
   (($# >= 2)) || { echo "$1 needs a value" >&2; exit 2; }
   case "$1" in
@@ -16,6 +18,7 @@ while (($#)); do
     --folder) folder="$2" ;;
     --new-space) new_space="$2" ;;
     --host) host="$2" ;;
+    --machine) machine="$2" ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift 2
@@ -24,9 +27,21 @@ done
 [[ -n "$agent" && -n "$brief" && -n "$name" ]] || { echo "--agent, --brief and --name are required" >&2; exit 2; }
 [[ "$brief" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "--brief must be an absolute path of [A-Za-z0-9._/-]" >&2; exit 2; }
 [[ -r "$brief" ]] || { echo "brief not readable: $brief" >&2; exit 2; }
-[[ -d "$folder" ]] || { echo "folder not found: $folder" >&2; exit 2; }
-folder=$(cd -- "$folder" && pwd)
-command -v "$agent" >/dev/null || { echo "agent CLI not on PATH: $agent" >&2; exit 2; }
+if [[ -n "$machine" ]]; then
+  [[ -z "$host" || "$host" == herdr ]] || { echo "--machine works only in Herdr" >&2; exit 2; }
+  host=herdr
+  [[ -n "$new_space" && -n "$folder" ]] || { echo "--machine needs --new-space and --folder (a path on $machine)" >&2; exit 2; }
+  hc exec --on "$machine" test -d "$folder" </dev/null || { echo "folder not found on $machine: $folder" >&2; exit 2; }
+  # A login shell finds ~/.local/bin; Herdr starts argv[0] without one, so pass its absolute path.
+  agent=$(hc exec --on "$machine" zsh -lc 'command -v "$1"' _ "$agent" </dev/null 2>/dev/null) && [[ "$agent" == /* ]] \
+    || { echo "agent CLI not on PATH on $machine" >&2; exit 2; }
+  hc file write --on "$machine" "$brief" <"$brief" >/dev/null || { echo "couldn't copy the brief to $machine" >&2; exit 2; }
+else
+  folder=${folder:-$PWD}
+  [[ -d "$folder" ]] || { echo "folder not found: $folder" >&2; exit 2; }
+  folder=$(cd -- "$folder" && pwd)
+  command -v "$agent" >/dev/null || { echo "agent CLI not on PATH: $agent" >&2; exit 2; }
+fi
 
 msg="Read $brief and follow it."
 
@@ -51,8 +66,8 @@ fi
 case "$host" in
   herdr)
     if [[ -n "$new_space" ]]; then
-      out=$(herdr-app do space.new "$(jq -nc --arg n "$new_space" --arg t "$name" --arg f "$folder" --arg a "$agent" --arg m "$msg" \
-        '{name: $n, tab: $t, folder: $f, argv: [$a, $m], focus: false}')")
+      out=$(herdr-app do space.new "$(jq -nc --arg n "$new_space" --arg t "$name" --arg f "$folder" --arg a "$agent" --arg m "$msg" --arg h "$machine" \
+        '{name: $n, tab: $t, folder: $f, argv: [$a, $m], focus: false} + (if $h == "" then {} else {machine: $h} end)')")
     else
       [[ -n "${HC_TERMINAL_ID:-}" ]] || { echo "--host herdr needs a Herdr terminal (HC_TERMINAL_ID unset)" >&2; exit 2; }
       # tab.new defaults to the focused space, which may not be the caller's: pass it explicitly.
@@ -61,6 +76,7 @@ case "$host" in
         '{space: $s, name: $n, folder: $f, argv: [$a, $m], focus: false}')")
     fi
     target=$(jq -er '.terminal' <<<"$out")
+    [[ -z "$machine" || "$target" == */* ]] || target="$machine/$target"
     ;;
   tmux)
     target=$(tmux new-window -d -P -F '#{pane_id}' -n "$name" -c "$folder")
