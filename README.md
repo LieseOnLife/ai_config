@@ -27,7 +27,7 @@ The detailed Claude-to-Codex mapping and deliberate omissions are documented in 
 - Five lifecycle extensions ported from Claude hooks (worktree guard, PR size guard, terraform OTEL fix, auto-format-on-edit, post-push protocol), plus the `/snippets` prompt-snippets extension, in `pi/extensions/`
 - Subagent definitions (`advisor`, `bzl`, `coder`, `direction-reviewer`, `slack-scribe`) in `pi/agents/`
 - Slash-command prompt templates in `pi/prompts/`
-- Helper scripts (worktree context, morning routine, CI checks, the `away-check.sh` login check, `vault-ws-sync.sh` vault copy for Datadog Workspaces, the `agent-supervisor.sh` restart-and-nudge job, Obsidian tooling) in `pi/scripts/`
+- Helper scripts (worktree context, morning routine, CI checks, the `away-check.sh` login check, `vault-ws-sync.sh` vault copy for Datadog Workspaces, the `agent-supervisor.sh` restart-and-nudge job, `herdr-copy-sync.sh`, which opens a PR in the internal copy of herdr-workstreams after each merge, Obsidian tooling) in `pi/scripts/`
 - Skills in `pi/skills/`, mostly ported from Claude
 
 Not backed up: credentials (`auth.json`, `models-store.json`), the model registry (`models.json`), MCP cache, installed npm packages, sessions, and trust decisions. Two directories belong to other installers and are excluded from both sync and install (so `install-pi.sh --delete` leaves them alone): `skills/openspec-*`, which `setup.sh` regenerates from the OpenSpec CLI, and `extensions/trajectory`, which the Trajectory installer owns. `sync-pi.sh` also drops Trajectory's machine-specific `trajectory` entry from `mcp.json` (requires `jq`).
