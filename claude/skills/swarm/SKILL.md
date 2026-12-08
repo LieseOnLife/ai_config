@@ -60,8 +60,8 @@ herdr-app ls | jq -e --arg n "$n" 'any(.spaces[]; .name == $n)' >/dev/null \
 
 For each `pool` slice, choose at handoff from the board's `Workspaces`:
 
-1. In `hc ls --json`, count `.terminals[]` with `state == "live"`, a non-null `status`, and `address` starting with `<machine>/` (laptop addresses have no `/`). This counts all swarms and orchestrators. When `hc machine ls --json` has no connected entry for a machine, its absent terminals are not zero: estimate from the board and refresh before handoff. Reserve only running slices and slices under recovery that are not already counted.
-2. Exclude workspaces under or awaiting recovery (step 3) and those at the board's cap. A paused workspace remains eligible even if Herdr reports it unreachable: wake paused candidates with `~/.pi/agent/skills/split-agent/scripts/wake.sh <name>` and refresh their count. Pick the fewest agents; break ties by 1-minute load (`hc exec --on <name> uptime`), then board order. A wake or SSH failure goes to step 3; a signing failure (wake exit 3) goes under `## Needs you`.
+1. In `hc ls --json`, count `.terminals[]` with `state == "live"`, `address` starting with `<machine>/` (laptop addresses have no `/`), and either a non-null `status` or an agent CLI in `agent` (`omp`, `pi`, `claude`, `codex`: one still booting hasn't reported a status yet). This counts all swarms and orchestrators. When `hc machine ls --json` has no connected entry for a machine, its absent terminals are not zero: estimate from the board and refresh before handoff. Reserve only running slices and slices under recovery that are not already counted.
+2. Exclude workspaces under or awaiting recovery (step 3), those at the board's cap, and those whose wake reported broken signing (exit 3) until Saje fixes it; put the printed fix under `## Needs you`. A paused workspace remains eligible even if Herdr reports it unreachable: wake paused candidates with `~/.pi/agent/skills/split-agent/scripts/wake.sh <name>` and refresh their count. Pick the fewest agents; break ties by 1-minute load (`hc exec --on <name> uptime`), then board order. Any other wake or SSH failure goes to step 3.
 
 When capped, first close this swarm's done spaces if allowed (step 4). Otherwise leave slices `ready` and run one async capacity watcher over `hc ls --json` with a 10-minute timeout. If it times out, no workspace is eligible, or nothing running can free a slot, park the waiting slices and report under `## Needs you`. When capacity returns, set them back to `ready`. Laptop slices do not use the workspace cap.
 
@@ -98,7 +98,7 @@ After each event, set that slice's handled lines to `<n>` (or its condition to `
 
 For an unreachable workspace, follow AGENTS.md's **Workspaces are agent-managed** rule. Run one async recovery job: wait up to 10 minutes for it to answer. If still down, look up its `host` in `hc machine ls --json` (`.machines[]` matches by `name`) and check `workspaces list`: if PAUSED, run split-agent's `wake.sh <machine>`; otherwise run `workspaces restart --container-only <host>`, then a full `workspaces restart <host>` if needed. Name killed agents in the report.
 
-On recovery, inspect the old targets: set live slices `running` and re-add them to the watch file with condition `-` and their handled counts; set confirmed-killed slices to `ready`. Return their held dependents to `waiting`. Never duplicate an unconfirmed agent. If recovery fails, keep the workspace excluded, park its slices, and add a `## Needs you` line.
+On recovery, inspect the old targets: set live slices `running` and re-add them to the watch file with condition `-` and their handled counts; set confirmed-killed slices to `ready`. Return their held dependents to `waiting`. Never duplicate an unconfirmed agent: a slice whose agent can't be confirmed live or ended is parked with a `## Needs you` line. If recovery fails, keep the workspace excluded, park its slices, and add a `## Needs you` line.
 
 ## 4. Unlock dependents and keep the stacks clean
 - A slice whose upstream is done becomes ready. After each event that frees a slot, hand off ready slices (step 2), on top of their upstream's branch.
@@ -110,7 +110,7 @@ On recovery, inspect the old targets: set live slices `running` and re-add them 
       herdr-app do space.close "$(jq -nc --arg id "$id" '{id: $id, confirmed: true}')"
     ```
     Confirm with `hc ls --json` that its terminal ended before counting the slot free; until then, or if the machine is unreachable, keep it ineligible for handoffs.
-  - Only when Saje asks, delete with `herdr-workstreams delete "<full space name>"`, adding `--machine <machine>` for a workspace. Never delete a parent with descendants unless she named that parent.
+  - Only when Saje asks, delete with `herdr-workstreams delete "<full space name>"`, adding `--machine <machine>` for a workspace. Never delete a parent with descendants unless she named that parent. If `herdr-workstreams delete` isn't available yet (an unknown-command exit), tell her and leave the workstream.
 - Restacks follow the `stacked-prs` rules, bottom-up, and each slice's agent does its part: tell it to merge its new parent, wait for it to re-grade at its new head, then go to its child. You check each pair with `git merge-base --is-ancestor` and the 3-dot diff.
 - Review comments and failed checks on a slice's PR stay with its agent: the sidebar's PR notes reach it, and the post-push protocol is its job. For either restacks or review fixes after its space was closed, hand the same slice off again on its existing branch and worktree with its prior context; the continuation uses a slot under the same cap.
 
