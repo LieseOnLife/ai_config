@@ -11,8 +11,9 @@
 #     At most 3 restores per session per day.
 #   - The terminal now runs a different session (Herdr re-ran the pane's command after a restart)
 #     while the old one stopped mid-turn: record it as a lost turn; away-check.sh lists it.
-#   - omp is parked (🅿️ glance) for 30+ minutes and `away-check.sh --logins` passes: one nudge
-#     to retry, per distinct glance line.
+#   - omp is parked on a login or signing problem (glance starts `🅿️ parked (login)`) for 30+
+#     minutes and `away-check.sh --logins` passes: one nudge to retry, per distinct glance line.
+#     Any other park (a decision from Saje, a quota, an outage) is left alone.
 #   - omp has been working on one turn for 2+ hours: logged, never interrupted.
 # On the laptop it also resumes a paused Datadog Workspace whose agents were working in the last
 # 24 hours (at most once per 12 hours), so its own supervisor can carry on.
@@ -64,7 +65,7 @@ EOF
     else crontab -l 2>/dev/null | grep -v "# $LABEL" | crontab -; fi
     echo "uninstalled"; exit ;;
   --dry-run) dry=true ;;
-  -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   "") ;;
   *) echo "error: unknown argument: $1" >&2; exit 2 ;;
 esac
@@ -191,6 +192,8 @@ while IFS=$'\x1f' read -r -u 3 addr tstatus turn; do
   since=$(awk -v k="$key" '$1" "$2 == k { print $3; exit }' "$STATE/parked-since")
   if [[ -z "$since" ]]; then $dry || echo "$key $now" >>"$STATE/parked-since"; continue; fi
   (( now - since >= 1800 )) || continue
+  # Only a login block can be fixed by logins passing; agents mark one `🅿️ parked (login)`.
+  [[ "$glance" == "🅿️ parked (login)"* ]] || continue
   hash=$(printf '%s' "$key $glance" | cksum | cut -d' ' -f1)
   grep -qx "$hash" "$STATE/nudged" && continue
   if [[ -z "$logins_ok" ]]; then
