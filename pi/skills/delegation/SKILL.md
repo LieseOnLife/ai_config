@@ -7,8 +7,8 @@ description: Rules for spawning, supervising, and stopping subagents (omp task a
 
 ## Routing
 - Coding work (implementation, refactors, bug fixes, test edits) → `coder`. Everything else (research writeups, data gathering, tickets/docs, ops) → `task`. Read-only exploration → `scout`. Mechanical bulk edits → `sonic`. Bazel → `bzl` only.
-- PR checking (CI watch, flake re-runs, comment fetch) → the single `PrWatch` `task` agent per session, per `post-push-protocol`. If it's running, `write agent://PrWatch` with the new PR/SHA; never spawn a second.
-- Whenever you spawn, report on, or summarize subagents, name each one's model (e.g. `PrWatch` — task — gpt-6-sol:high), resolved from `~/.omp/agent/config.yml` (`task.agentModelOverrides`, `modelRoles`) or the agent's `model:` frontmatter. Can't resolve it → say so; don't guess.
+- CI watch → no agent: one async `~/.pi/agent/scripts/pr-ci-wait.sh <PR URL> --sha <sha>` job per push, per `post-push-protocol`. Failed checks → one `ci-triage` agent (Terra), which reads logs and re-runs flakes once.
+- Whenever you spawn, report on, or summarize subagents, name each one's model (e.g. `ReviewPr3` — reviewer — gpt-6.1-sol:high), resolved from `~/.omp/agent/config.yml` (`task.agentModelOverrides`, `modelRoles`) or the agent's `model:` frontmatter. Can't resolve it → say so; don't guess.
 
 ## Briefing
 - Cold-start complete and narrowly bounded: exact objective, cwd/ref, authority boundary, success criteria, validation, expected output, explicit stop conditions.
