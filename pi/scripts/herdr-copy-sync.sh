@@ -82,33 +82,60 @@ as() {
     export GH_TOKEN GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
     "$@" )
 }
-# git over HTTPS as a gh account, through gh's credential helper.
-git_as() { local user=$1; shift; as "$user" git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"; }
+# git over HTTPS as a gh account, through gh's credential helper. Saje's ~/.gitconfig rewrites
+# GitHub URLs to SSH, and the SSH agent can wait on an approval nobody answers under launchd, so
+# the user and system configs are left out.
+git_as() {
+  local user=$1; shift
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 \
+    as "$user" git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"
+}
 
 echo "$(date '+%F %T') pass$($dry && echo ' (dry run)')"
 status=0
 
 # The copy PR's request, from the original's `gh pr view` JSON on stdin: a line linking the
-# original, then its description. With drift=true, bare #123s are relinked to the original.
+# original, then its description. With drift=true, bare #123s outside code are relinked to the
+# original; owner/repo#123, URL fragments, entities (&#39;) and code spans are left alone.
 payload() {  # <drift true|false> <number> <merge commit> <branch>
   jq --arg src "$SOURCE" --arg n "$2" --arg sha "${3:0:7}" --arg head "$4" --argjson drift "$1" '
+    def outside(f; d): split(d) | to_entries | map(if .key % 2 == 0 then (.value | f) else .value end) | join(d);
+    def relink: outside(outside(gsub("(?<![A-Za-z0-9_/#&?=-])#(?<k>[0-9]+)\\b"; "\($src)#\(.k)"); "`"); "```");
     (.body // "") as $b
     | {title, head: $head, base: "main", maintainer_can_modify: false,
        body: ("> 📦 **Synced from [\($src)#\($n)](\(.url))**, merged \(.mergedAt[:10]) as `\($sha)`. "
               + "Merge this to bring this copy'"'"'s `main` up to date with the original.\n\n---\n\n"
-              + (if $drift then $b | gsub("(?<![A-Za-z0-9_/#-])#(?<k>[0-9]+)\\b"; "\($src)#\(.k)") else $b end))}'
+              + (if $drift then $b | relink else $b end))}'
+}
+# Relink a copy PR whose number differs from its original's.
+relink() {  # <original number> <copy number> [merge commit]
+  local view
+  view=$(as "$SOURCE_USER" gh pr view "$1" -R "$SOURCE" --json title,body,url,mergedAt) || return 1
+  payload true "$1" "${3:-0000000}" "sync/pr-$1" <<<"$view" | jq '{body}' \
+    | as "$COPY_USER" gh api "repos/$COPY/pulls/$2" -X PATCH --input - >/dev/null
 }
 
+# Relinks that failed on an earlier pass: "<original> <copy> <merge commit>" per line.
+if ! $dry && [[ -s "$STATE/relink" ]]; then
+  : >"$STATE/relink.next"
+  while read -r n got oid; do
+    if relink "$n" "$got" "$oid"; then echo "  #$n: relinked $COPY#$got"
+    else echo "$n $got $oid" >>"$STATE/relink.next"; echo "  #$n: relinking $COPY#$got failed again"; status=1; fi
+  done <"$STATE/relink"
+  mv "$STATE/relink.next" "$STATE/relink"
+fi
+
 # Original numbers the copy already stands for, plus ones found already in its main.
+src_re=${SOURCE//./\\\\.}
 if ! have=$(as "$COPY_USER" gh api --paginate "repos/$COPY/pulls?state=all&per_page=100" \
-    --jq ".[] | (.body // \"\") | split(\"\n\")[0] | capture(\"$SOURCE#(?<n>[0-9]+)\") | .n" 2>&1); then
+    --jq ".[] | (.body // \"\") | split(\"\n\")[0] // \"\" | capture(\"$src_re#(?<n>[0-9]+)\") | .n" 2>&1); then
   echo "  can't list $COPY's PRs: ${have:0:300}"; exit 1
 fi
 [[ -f "$STATE/in-main" ]] && have+=$'\n'$(cat "$STATE/in-main")
 
 # PRs merged into the original's main, oldest first: "<number> <merge commit>".
 if ! merged=$(as "$SOURCE_USER" gh pr list -R "$SOURCE" --state merged --base main --limit 200 \
-    --json number,mergedAt,mergeCommit --jq 'sort_by(.mergedAt) | .[] | "\(.number) \(.mergeCommit.oid)"' 2>&1); then
+    --json number,mergedAt,mergeCommit --jq 'sort_by(.mergedAt, .number) | .[] | "\(.number) \(.mergeCommit.oid)"' 2>&1); then
   echo "  can't list $SOURCE's merged PRs: ${merged:0:300}"; exit 1
 fi
 todo=$(while read -r n oid; do
@@ -124,33 +151,37 @@ else
   fi
 fi
 
+# Stop at the first failure, so a later PR never takes an earlier one's place in the copy.
 while read -r n oid; do
   [[ -z "$n" ]] && continue
   if ! view=$(as "$SOURCE_USER" gh pr view "$n" -R "$SOURCE" --json title,body,url,mergedAt 2>&1); then
-    echo "  #$n: can't read it: ${view:0:300}"; status=1; continue
+    echo "  #$n: can't read it: ${view:0:300}"; status=1; break
   fi
   title=$(jq -r .title <<<"$view")
   if $dry; then echo "  would open a PR for #$n from ${oid:0:7}: $title"; continue; fi
   branch="sync/pr-$n"
   if ! git_as "$COPY_USER" -C "$STATE/src.git" push -q -f "$COPY_URL" "$oid:refs/heads/$branch"; then
-    echo "  #$n: push failed"; status=1; continue
+    echo "  #$n: push failed"; status=1; break
   fi
   if out=$(payload false "$n" "$oid" "$branch" <<<"$view" | as "$COPY_USER" gh api "repos/$COPY/pulls" -X POST --input - 2>&1); then
     got=$(jq -r .number <<<"$out")
-    if [[ "$got" != "$n" ]]; then
-      payload true "$n" "$oid" "$branch" <<<"$view" | jq '{body}' | as "$COPY_USER" gh api "repos/$COPY/pulls/$got" -X PATCH --input - >/dev/null \
-        || { echo "  #$n: opened $COPY#$got, but couldn't relink its #references"; status=1; }
+    if [[ "$got" != "$n" ]] && ! relink "$n" "$got" "$oid"; then
+      echo "$n $got $oid" >>"$STATE/relink"
+      echo "  #$n: opened $COPY#$got, but couldn't relink its #references; the next pass retries"; status=1
     fi
     echo "  #$n → $COPY#$got: $title"
-  elif grep -q "No commits between" <<<"$out"; then
-    # A later sync PR already brought it in; remember that and drop the branch.
-    echo "$n" >>"$STATE/in-main"
-    git_as "$COPY_USER" -C "$STATE/src.git" push -q "$COPY_URL" ":refs/heads/$branch" 2>/dev/null
-    echo "  #$n: already in $COPY's main"
   elif grep -q "A pull request already exists" <<<"$out"; then
     echo "  #$n: $COPY already has an open PR from $branch"
   else
-    echo "  #$n: couldn't open the PR: ${out:0:300}"; status=1
+    # Nothing opened: drop the branch. "No commits" means a later sync PR already brought it in.
+    if ! git_as "$COPY_USER" -C "$STATE/src.git" push -q "$COPY_URL" ":refs/heads/$branch"; then
+      echo "  #$n: couldn't delete $branch on $COPY"; status=1; break
+    fi
+    if grep -q "No commits between" <<<"$out"; then
+      echo "$n" >>"$STATE/in-main"; echo "  #$n: already in $COPY's main"
+    else
+      echo "  #$n: couldn't open the PR: ${out:0:300}"; status=1; break
+    fi
   fi
 done <<<"$todo"
 
