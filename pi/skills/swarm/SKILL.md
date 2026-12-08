@@ -1,6 +1,6 @@
 ---
 name: swarm
-description: "Run one feature project as several agents at once: \"swarm this\", \"split this feature across agents\", \"run these slices in parallel\". Plan slices with dependencies, hand each to its own agent on the laptop or the workspace `ws`, start dependent slices when their upstream is graded, and grade the whole feature."
+description: "Run one feature project as several agents at once: \"swarm this\", \"split this feature across agents\", \"run these slices in parallel\". Plan slices with dependencies, hand each to its own agent on the laptop or a workspace, start dependent slices when their upstream is graded, and grade the whole feature."
 ---
 
 # Swarm
@@ -12,14 +12,21 @@ The lead runs on the laptop, inside Herdr: `herdr-app`, `workspaces` and `hc exe
 ## 1. Plan the board
 Slice the feature with the `stacked-prs` skill, then write the **board** at `~/.local/state/swarms/<feature>.md` (you are its only writer): the PR-stack table plus what a slice agent needs.
 
+```markdown
+# <feature>
+Lead: <your $HC_TERMINAL_ID> in <your workstream>
+Cap: 4 per workspace
+Workspaces: ws, ws2, ws3
+```
+
 | PR | Purpose (one behavior) | Est. diff | Depends on | Interface it provides | Lane | Machine | Workstream | Target | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| pr1.1 | … | ~250 | — | `pool.Reserve(ctx, req) (Lease, error)` in `libs/go/cavm/pool/reserve.go` | auto | ws2 | `Pooling: AWS Org Transfer: 🐝Swarm: pr1.1` | | waiting |
+| pr1.1 | … | ~250 | — | `pool.Reserve(ctx, req) (Lease, error)` in `libs/go/cavm/pool/reserve.go` | auto | pool | `Pooling: AWS Org Transfer: 🐝Swarm: pr1.1` | | waiting |
 
 - **Depends on:** at most one upstream slice; its branch is the new slice's base. Stacks are chains or trees off `main`. Work that needs two unmerged stacks waits until one of them merges.
 - **Interface it provides:** what downstream slices may rely on: names, signatures, file paths, API shapes, precise enough for a downstream brief to quote.
 - **Lane:** as in `stacked-prs`, where the repo has the auto lane; otherwise leave it blank.
-- **Machine:** a workspace from Saje's pool (`ws`, `ws2`, `ws3`; `hc machine ls`) for heavy builds and long test runs; the laptop for prod access or anything needing Saje's logins. Spread slices by load (`uptime`, `hc exec --on <name> uptime`): load above a machine's core count means it takes no more. A paused workspace costs up to 2 minutes to resume (split-agent's `wake.sh`); the supervisor pauses idle ones again.
+- **Machine:** `pool` for heavy builds and long test runs; `laptop` for prod access or anything needing Saje's logins. Pick the workspace at handoff (step 2), not in the plan.
 - **Workstream:** `<Project>: <feature>: 🐝Swarm: <PR>`, so every slice nests under the feature's one 🐝Swarm workstream in the sidebar. The AWS Org Transfer swarm, for example:
   ```
   Pooling: AWS Org Transfer                    the feature; the lead runs here
@@ -27,22 +34,22 @@ Slice the feature with the `stacked-prs` skill, then write the **board** at `~/.
       Pooling: AWS Org Transfer: 🐝Swarm: pr1.1  a slice agent
       Pooling: AWS Org Transfer: 🐝Swarm: ci1    a slice agent
   ```
-- **Status:** waiting, ready, running, done, parked, or held (waiting on a parked upstream).
+- **Status:** waiting, ready, running, unreachable, done, parked, or held (waiting on a parked or unreachable upstream).
 - **Stack cap:** each stack keeps the AGENTS.md cap (4 PRs Saje hasn't reviewed, 8 when she asked for small auto-reviewable PRs). A bigger feature becomes several stacks off `main`; say so in the plan.
 
 The board also names its lead and keeps what Saje has to decide, so the `whats-up` skill can show her from any tab:
 
-- `Lead: <your $HC_TERMINAL_ID> in <your workstream>` as its first line under the title.
-- A `## Needs you` section: one line per open question only Saje can answer, as `- <ISO time> · holds <slices> · <question> · options: (a) … (b) … · recommend <x>: <why>`. When she answers, in your chat or relayed as `Saje decided (via whats-up): …`, remove the line, log `Saje decided: …`, and act on it: send the answer to each slice it holds (`hc send`), set those slices back to running and their held dependents to ready, add the slices back to the watch file, and restart the watcher if it isn't running. An answer that overrides one of your `Decided:` calls goes to every slice that call reached.
+- The `Cap` in the header is configurable per board. Set `Workspaces` to Saje's assigned machines when she names them; otherwise use `ws, ws2, ws3`. Use only those listed throughout the swarm.
+- A `## Needs you` section: one line per open question only Saje can answer, as `- <ISO time> · holds <slices> · <question> · options: (a) … (b) … · recommend <x>: <why>`. When she answers, in your chat or relayed as `Saje decided (via whats-up): …`, log `Saje decided: …` and act on it. Resume live parked agents with `hc send` and the watch file; put confirmed-ended slices back to `ready`. Their held dependents return to `waiting`. An answer that overrides one of your `Decided:` calls goes to every slice that call reached.
 - A `## Log` section, where each reversible call you make starts with `Decided:`.
 
 Write the feature's own done contract (`done-contract` skill, slug `<feature>`). Its rows cover the whole feature: every slice PR graded PASS at its current head, the end-to-end check that proves the assembled feature works (run at each stack's tip), and every stack verified clean.
 
 Run the advisor planning gate on the board.
 
-Done when every slice has all its columns filled, the feature contract is all FAIL, and the advisor's findings are folded in.
+Done when every slice's planning columns are filled, the feature contract is all FAIL, and the advisor's findings are folded in. Fill Target and the chosen workspace at handoff.
 
-## 2. Hand off every ready slice
+## 2. Hand off ready slices
 Before the first handoff, make the 🐝Swarm space on the laptop. The sidebar nests a space only under a space that exists, so keep it open while any slice runs:
 
 ```sh
@@ -51,16 +58,25 @@ herdr-app ls | jq -e --arg n "$n" 'any(.spaces[]; .name == $n)' >/dev/null \
   || herdr-app do space.new "$(jq -nc --arg n "$n" '{name: $n, folder: env.HOME, machine: "", focus: false}')"
 ```
 
-For each ready slice, use the `split-agent` skill: `--new-space "<Project>: <feature>: 🐝Swarm: <PR>"`, and for workspace slices `--machine <name>`, with the worktree made first on top of the upstream's branch (split-agent step 2). The brief:
+For each `pool` slice, choose at handoff from the board's `Workspaces`:
+
+1. In `hc ls --json`, count `.terminals[]` with `state == "live"`, `address` starting with `<machine>/` (laptop addresses have no `/`), and either a non-null `status` or an agent CLI in `agent` (`omp`, `pi`, `claude`, `codex`: one still booting hasn't reported a status yet). This counts all swarms and orchestrators. When `hc machine ls --json` has no connected entry for a machine, its absent terminals are not zero: estimate from the board and refresh before handoff. Reserve only running slices and slices under recovery that are not already counted.
+2. Exclude workspaces under or awaiting recovery (step 3), those at the board's cap, and those whose wake reported broken signing (exit 3) until Saje fixes it; put the printed fix under `## Needs you`. A paused workspace remains eligible even if Herdr reports it unreachable: wake paused candidates with `~/.pi/agent/skills/split-agent/scripts/wake.sh <name>` and refresh their count. Pick the fewest agents; break ties by 1-minute load (`hc exec --on <name> uptime`), then board order. Any other wake or SSH failure goes to step 3.
+
+When capped, first close this swarm's done spaces if allowed (step 4). Otherwise leave slices `ready` and run one async capacity watcher over `hc ls --json` with a 10-minute timeout. If it times out, no workspace is eligible, or nothing running can free a slot, park the waiting slices and report under `## Needs you`. When capacity returns, set them back to `ready`. Laptop slices do not use the workspace cap.
+
+For example, if all three workspaces are assigned, `ws` has 4 live agents, `ws2` has 2, and `ws3` is paused with a board estimate of 0, wake `ws3` and refresh its count before choosing. When all three have 4, wait only while a slot can open; otherwise park the next slice.
+
+For each ready slice, use the `split-agent` skill: `--new-space "<Project>: <feature>: 🐝Swarm: <PR>"`, and for workspace slices `--machine <name>`, with the worktree made first on top of the upstream's branch (split-agent step 2). For a restarted slice or continuation, reuse its existing branch and worktree on the original machine; wait for a slot there. The brief:
 
 - **Depends on:** the upstream slice's branch and its interface, quoted from the board.
-- **Ownership:** this slice's branch and PR, for the whole swarm: it pushes every commit there, including restacks and review fixes. Other slices belong to their agents; the board belongs to the lead.
+- **Ownership:** this slice's branch and PR: it pushes every commit there, including restacks and review fixes while active. If retired, a continuation of this slice takes later work on the same branch. Other slices belong to their agents; the board belongs to the lead.
 - **Done contract:** the slice's criteria. Done means a graded PASS at the PR's current head, with the graded table in the PR description.
 - **Report:** status-file lines only, for the lead: `started`, `resumed`, `done: <PR URL>`, `blocked: <question>`. Leave out split-agent's ping line and any message to Saje: the lead decides what reaches her.
 
-Write the slice's target in the board, mark it running, and add it to the watch file (step 3) with 0 handled lines.
+When the tab opens, write its chosen machine and target in the board, mark it running, and add it to the watch file (step 3) with 0 handled lines.
 
-Done when every ready slice shows `started`.
+Done when every ready slice has started, is waiting on the bounded capacity watcher, or is parked. Go to step 3 while slices run or recovery is in progress.
 
 ## 3. Wait without polling
 The watch file `~/.local/state/swarms/<feature>.watch` has one line per running slice: `<target> <status file> <lines handled> [<condition handled>]`, with the status file's absolute path on its machine (`/home/bits/.local/state/split/<slug>.status.md` on a workspace). Run the watcher as one async job with a long timeout, and end your turn; its exit starts your next one.
@@ -75,18 +91,31 @@ It prints one event and exits:
 - **`new … resumed`:** the slice restarted after a pause and picked up where it was; nothing to do.
 - **`new … done: <PR URL>`:** check the PR yourself before believing it: `gh pr view <PR> --json state,headRefOid,body` shows `VERDICT: PASS` graded at the current `headRefOid` with no FAIL, REJECTED or UNVERIFIED rows, and `gh pr checks <PR>` passes everything except human-approval gates (`devflow/mergegate`). Then mark it done and go to step 4. Anything less: send it back with the open items.
 - **`gone <target>`:** hc says the slice's terminal ended. Read its last screen (`hc read <target>`), then hand the slice off again or park it.
-- **`unreachable <target>`:** hc couldn't look at it three passes in a row. Find out why (`hc machine ls`, `hc ls`) before anything else: the slice may still be running behind a dropped link, and a second agent on its branch breaks one agent per branch.
+- **`unreachable <target>`:** check `hc machine ls` and SSH (`hc exec --on <machine> --timeout 30 true`); a missing terminal on a reachable machine is `gone`. Otherwise mark its running slices `unreachable`, hold their dependents, remove them from the watch file while keeping their handled counts, and exclude the workspace from handoffs. Recover it below, including when handoff detects the failure.
 - **`blocked <target>: …`:** it waits on a dialog or shows 🅿️ without a status line. Read its screen and answer, or park it.
 
-After each event, set that slice's handled lines to `<n>` (or its condition to `gone`, `unreachable` or `blocked`; back to `-` once it moves on), remove done or parked slices from the watch file, and start the watcher again while any slice is running.
+After each event, set that slice's handled lines to `<n>` (or its condition to `gone` or `blocked`; back to `-` once it moves on), remove done or parked slices, and restart the watcher while any slice is running.
+
+For an unreachable workspace, follow AGENTS.md's **Workspaces are agent-managed** rule. Run one async recovery job: wait up to 10 minutes for it to answer. If still down, look up its `host` in `hc machine ls --json` (`.machines[]` matches by `name`) and check `workspaces list`: if PAUSED, run split-agent's `wake.sh <machine>`; otherwise run `workspaces restart --container-only <host>`, then a full `workspaces restart <host>` if needed. Name killed agents in the report.
+
+On recovery, inspect the old targets: set live slices `running` and re-add them to the watch file with condition `-` and their handled counts; set confirmed-killed slices to `ready`. Return their held dependents to `waiting`. Never duplicate an unconfirmed agent: a slice whose agent can't be confirmed live or ended is parked with a `## Needs you` line. If recovery fails, keep the workspace excluded, park its slices, and add a `## Needs you` line.
 
 ## 4. Unlock dependents and keep the stacks clean
-- A slice whose upstream is done becomes ready: hand it off (step 2) on top of the upstream's branch.
-- Restacks follow the `stacked-prs` rules, bottom-up, and each slice's own agent does its part: tell it to merge its new parent, wait for it to re-grade at its new head, then go to its child. You check each pair with `git merge-base --is-ancestor` and the 3-dot diff.
-- Review comments and failed checks on a slice's PR stay with its agent: the sidebar's PR notes reach it, and the post-push protocol is its job.
+- A slice whose upstream is done becomes ready. After each event that frees a slot, hand off ready slices (step 2), on top of their upstream's branch.
+  - When capped, or at the end, close a done slice's space only if the sidebar already remembers that exact workstream (the check below fails on a sidebar that doesn't keep workstreams, or one that hasn't drawn this row yet) and all its tabs belong to that slice. Otherwise leave it open, count its live agent, and say so in the report. Set `$name` and `$machine` (empty for laptop); the ID lookup needs exactly one nonempty match:
+    ```sh
+    key=$(jq -nc --arg n "$name" --arg m "$machine" '[(if $m == "" then null else $m end), $n]') &&
+      jq -e --arg k "$key" '.["workstreams.known"][$k] != null' ~/.config/herdr-app/shared.json >/dev/null &&
+      id=$(herdr-app ls | jq -er --arg n "$name" --arg m "$machine" '[.spaces[] | select(.name == $n and (.machine // "") == $m) | .id] | select(length == 1) | .[0] | strings | select(length > 0)') &&
+      herdr-app do space.close "$(jq -nc --arg id "$id" '{id: $id, confirmed: true}')"
+    ```
+    Confirm with `hc ls --json` that its terminal ended before counting the slot free; until then, or if the machine is unreachable, keep it ineligible for handoffs.
+  - Only when Saje asks, delete with `herdr-workstreams delete "<full space name>"`, adding `--machine <machine>` for a workspace. Never delete a parent with descendants unless she named that parent. If `herdr-workstreams delete` isn't available yet (an unknown-command exit), tell her and leave the workstream.
+- Restacks follow the `stacked-prs` rules, bottom-up, and each slice's agent does its part: tell it to merge its new parent, wait for it to re-grade at its new head, then go to its child. You check each pair with `git merge-base --is-ancestor` and the 3-dot diff.
+- Review comments and failed checks on a slice's PR stay with its agent: the sidebar's PR notes reach it, and the post-push protocol is its job. For either restacks or review fixes after its space was closed, hand the same slice off again on its existing branch and worktree with its prior context; the continuation uses a slot under the same cap.
 
-Done when no slice is ready or running: each is done, parked, or held.
+Done when no slice is `ready` or `running`, and no recovery is running.
 
 ## 5. Grade the feature
-- **Any slice parked or held:** the feature is 🅿️ parked. Report the board and the parked questions under **Needs you**; skip the feature grade.
+- **Any slice parked or held:** the feature is 🅿️ parked. Report the board and any questions under **Needs you**; skip the feature grade.
 - **Every slice done:** earn the feature contract's rows. Save the end-to-end check's output (through `hc exec --on <name> --timeout 600` when a tip is on a workspace) and each stack's clean-check output as logs in `~/.local/state/done-contracts/<feature>/`. Then grade it with the advisor by the `done-contract` skill, with this ground check in place of a single worktree's: for every slice PR, its URL and current `headRefOid`, a `VERDICT: PASS` at that head in its description, and passing checks; plus the saved logs. Report ✅ done only on `VERDICT: PASS`, with the board's final table in the report and in the feature's project-note callout.
