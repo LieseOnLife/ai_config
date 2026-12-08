@@ -2,8 +2,10 @@
 # Open a new tab running an agent CLI whose first message is "Read <brief> and follow it."
 # Usage: open-tab.sh --agent <cli> --brief <path> --name <tab name>
 #                    [--folder <dir>] [--new-space <name>] [--machine <herdr machine>] [--host herdr|tmux|ghostty|iterm]
-#                    [--model <provider/model[:thinking]>]
+#                    [--model <provider/model[:thinking]>] [--config <omp config overlay>]
 # --model starts omp or pi on that model instead of the machine's default role.
+# --config (omp only) loads a config.yml-style overlay for that agent alone; a path on the
+# target machine, absolute or starting with ~/.
 # --machine runs the agent on another Herdr machine (e.g. ws, ws2): it needs --new-space and --folder,
 # resumes a paused Datadog Workspace first, copies the brief to ~/.local/state/split/ there (it
 # survives a pause; /tmp doesn't), and prints the target as <machine>/<terminal>.
@@ -11,7 +13,7 @@
 # Exit 3: no supported host; prints the launch command for a person to run.
 set -euo pipefail
 
-agent="" brief="" name="" folder="" new_space="" host="" machine="" model=""
+agent="" brief="" name="" folder="" new_space="" host="" machine="" model="" config=""
 while (($#)); do
   (($# >= 2)) || { echo "$1 needs a value" >&2; exit 2; }
   case "$1" in
@@ -23,6 +25,7 @@ while (($#)); do
     --host) host="$2" ;;
     --machine) machine="$2" ;;
     --model) model="$2" ;;
+    --config) config="$2" ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift 2
@@ -35,6 +38,10 @@ if [[ -n "$model" ]]; then
   [[ "${agent##*/}" == omp || "${agent##*/}" == pi ]] || { echo "--model works only with --agent omp or pi" >&2; exit 2; }
   [[ "$model" =~ ^[A-Za-z0-9._/-]+(:[a-z]+)?$ ]] || { echo "--model must be a provider/model[:thinking] selector" >&2; exit 2; }
 fi
+if [[ -n "$config" ]]; then
+  [[ "${agent##*/}" == omp ]] || { echo "--config works only with --agent omp" >&2; exit 2; }
+  [[ "$config" =~ ^(/|~/)[A-Za-z0-9._/-]+$ && "$config" != *..* ]] || { echo "--config must be an absolute or ~/ path of [A-Za-z0-9._/-]" >&2; exit 2; }
+fi
 if [[ -n "$machine" ]]; then
   [[ -z "$host" || "$host" == herdr ]] || { echo "--machine works only in Herdr" >&2; exit 2; }
   host=herdr
@@ -42,6 +49,8 @@ if [[ -n "$machine" ]]; then
   # A paused workspace: resume it and wait for Herdr to reconnect.
   "$(dirname -- "$0")/wake.sh" "$machine" || exit 2
   hc exec --on "$machine" test -d "$folder" </dev/null || { echo "folder not found on $machine: $folder" >&2; exit 2; }
+  [[ -z "$config" ]] || hc exec --on "$machine" sh -c 'case "$1" in "~/"*) set -- "$HOME/${1#\~/}";; esac; test -f "$1"' _ "$config" </dev/null \
+    || { echo "config overlay not found on $machine: $config" >&2; exit 2; }
   # A login shell finds ~/.local/bin; Herdr starts argv[0] without one, so pass its absolute path.
   agent=$(hc exec --on "$machine" zsh -lc 'command -v "$1"' _ "$agent" </dev/null 2>/dev/null) && [[ "$agent" == /* ]] \
     || { echo "agent CLI not on PATH on $machine" >&2; exit 2; }
@@ -55,6 +64,7 @@ else
   [[ -d "$folder" ]] || { echo "folder not found: $folder" >&2; exit 2; }
   folder=$(cd -- "$folder" && pwd)
   command -v "$agent" >/dev/null || { echo "agent CLI not on PATH: $agent" >&2; exit 2; }
+  [[ -z "$config" || -f "${config/#\~/$HOME}" ]] || { echo "config overlay not found: $config" >&2; exit 2; }
 fi
 
 msg="Read ${run_brief:-$brief} and follow it."
@@ -63,6 +73,8 @@ argv=("$agent")
 if [[ "$model" == *:* ]]; then argv+=(--model "${model%%:*}" --thinking "${model#*:}")
 elif [[ -n "$model" ]]; then argv+=(--model "$model")
 fi
+# omp expands a leading ~ in --config itself, so the path works on any machine.
+[[ -z "$config" ]] || argv+=(--config "$config")
 argv+=("$msg")
 argv_json=$(printf '%s\0' "${argv[@]}" | jq -Rsc 'split("\u0000") | .[:-1]')
 

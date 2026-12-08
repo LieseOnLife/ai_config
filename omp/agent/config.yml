@@ -19,12 +19,6 @@ disabledProviders:
   - amazon-bedrock
   - bedrock-mantle
 defaultThinkingLevel: medium
-# Swarm slices run on these two models; a 120k trigger keeps their re-read context small.
-# The 1M Opus default (interactive sessions) keeps the reserve-based threshold.
-compaction:
-  modelThresholds:
-    ai-gw-openai/openai/gpt-6.1-terra: f120000
-    ai-gw-anthropic-200k/anthropic/claude-opus-5-5: f120000
 steeringMode: all
 followUpMode: all
 startup:

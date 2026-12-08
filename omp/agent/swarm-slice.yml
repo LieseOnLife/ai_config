@@ -1,0 +1,6 @@
+# Overlay for swarm slice agents only: the swarm lead starts each slice with
+# `omp --config ~/.omp/agent/swarm-slice.yml`. Every request re-reads the whole context,
+# so compacting at 120k keeps a long-running slice's average context near 75k instead of
+# growing toward the 1M model's 690k default. Interactive sessions never load this file.
+compaction:
+  thresholdTokens: 120000
