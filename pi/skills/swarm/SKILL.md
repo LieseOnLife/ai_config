@@ -102,9 +102,11 @@ On recovery, inspect the old targets: set live slices `running` and re-add them 
 
 ## 4. Unlock dependents and keep the stacks clean
 - A slice whose upstream is done becomes ready. After each event that frees a slot, hand off ready slices (step 2), on top of their upstream's branch.
-  - When capped, or at the end, close a done slice's space only if `grep -q rememberWorkstreams ~/.config/herdr-app/mods/workstreams/main.js` succeeds and all its tabs belong to that slice. Otherwise leave it open, count its live agent, and say so in the report. Find exactly one nonempty ID by name and machine (`machine == null` on the laptop); set `$name` and `$machine` (empty for laptop):
+  - When capped, or at the end, close a done slice's space only if the sidebar already remembers that exact workstream (the check below fails on a sidebar that doesn't keep workstreams, or one that hasn't drawn this row yet) and all its tabs belong to that slice. Otherwise leave it open, count its live agent, and say so in the report. Set `$name` and `$machine` (empty for laptop); the ID lookup needs exactly one nonempty match:
     ```sh
-    id=$(herdr-app ls | jq -er --arg n "$name" --arg m "$machine" '[.spaces[] | select(.name == $n and (.machine // "") == $m) | .id] | select(length == 1) | .[0] | strings | select(length > 0)') &&
+    key=$(jq -nc --arg n "$name" --arg m "$machine" '[(if $m == "" then null else $m end), $n]') &&
+      jq -e --arg k "$key" '.["workstreams.known"][$k] != null' ~/.config/herdr-app/shared.json >/dev/null &&
+      id=$(herdr-app ls | jq -er --arg n "$name" --arg m "$machine" '[.spaces[] | select(.name == $n and (.machine // "") == $m) | .id] | select(length == 1) | .[0] | strings | select(length > 0)') &&
       herdr-app do space.close "$(jq -nc --arg id "$id" '{id: $id, confirmed: true}')"
     ```
     Confirm with `hc ls --json` that its terminal ended before counting the slot free; until then, or if the machine is unreachable, keep it ineligible for handoffs.
