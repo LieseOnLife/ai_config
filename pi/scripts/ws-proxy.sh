@@ -16,19 +16,22 @@ MARKS="$HOME/.local/state/ws-pool"
 
 if [[ "${1:-}" == --install ]]; then
   dir="$HOME/.ssh/workspaces" conf="$HOME/.ssh/workspaces/01-ws-pool.config"
-  mkdir -m 700 -p "$dir" || exit 1
+  # The directory belongs to the workspaces CLI; only a missing ~/.ssh gets made here, private.
+  { [[ -d "$HOME/.ssh" ]] || mkdir -m 700 "$HOME/.ssh"; } && mkdir -p "$dir" || exit 1
   # Single-quoted for the shell ssh runs ProxyCommand with.
   q="'" script="$HOME/.pi/agent/scripts/ws-proxy.sh"
   tmp=$(umask 077 && mktemp "$dir/.01-ws-pool.XXXXXX") || exit 1
   # The workspaces CLI wants user files there to start with its own first line.
-  cat >"$tmp" <<EOF
+  if cat >"$tmp" <<EOF && mv -f "$tmp" "$conf"; then
 # Bringing your own custom configuration
 # Saje's workspace pool: background ssh (Herdr, wmux) doesn't resume a workspace agent-supervisor
 # paused. Written by ~/.pi/agent/scripts/ws-proxy.sh --install (LieseOnLife/ai_config).
 Host workspace-saje-liese workspace-saje-liese-*
     ProxyCommand '${script//$q/$q\\$q$q}' '%n' '%h' '%p'
 EOF
-  mv -f "$tmp" "$conf" && echo "wrote $conf"; exit
+    echo "wrote $conf"; exit 0
+  fi
+  rm -f "$tmp"; exit 1
 fi
 
 (($# == 3)) || { echo "usage: ws-proxy.sh <ssh name> <host> <port> | --install" >&2; exit 2; }

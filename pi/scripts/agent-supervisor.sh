@@ -234,7 +234,7 @@ if [[ "$(uname)" == Darwin ]] && command -v workspaces >/dev/null; then
   machines=$(hc machine ls --json 2>/dev/null </dev/null | jq -r '.machines[]
     | select((.target // "") | test("^workspace-[a-z0-9][a-z0-9-]*$")) | "\(.name) \(.target | ltrimstr("workspace-")) \(.state)"')
   pause_after=${AGENT_SUPERVISOR_PAUSE_AFTER:-7200}
-  WS_MARKS="$HOME/.local/state/ws-pool"; mkdir -m 700 -p "$WS_MARKS"
+  WS_MARKS="$HOME/.local/state/ws-pool"; mkdir -p "$WS_MARKS" && chmod 700 "$WS_MARKS"
   workspaces list >"$STATE/workspaces.out" 2>&1 </dev/null; listed=$?
   ws_state() { awk -v h="$1" 'f && NF >= 4 && $1 == h { print $3; exit } /^NAME/ { f = 1 }' "$STATE/workspaces.out"; }
   # Rules over hc get terminals. active: working, or a 🔁 glance (its turn ended while background
