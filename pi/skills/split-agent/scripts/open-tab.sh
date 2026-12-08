@@ -2,6 +2,8 @@
 # Open a new tab running an agent CLI whose first message is "Read <brief> and follow it."
 # Usage: open-tab.sh --agent <cli> --brief <path> --name <tab name>
 #                    [--folder <dir>] [--new-space <name>] [--machine <herdr machine>] [--host herdr|tmux|ghostty|iterm]
+#                    [--model <provider/model[:thinking]>]
+# --model starts omp or pi on that model instead of the machine's default role.
 # --machine runs the agent on another Herdr machine (e.g. ws, ws2): it needs --new-space and --folder,
 # resumes a paused Datadog Workspace first, copies the brief to ~/.local/state/split/ there (it
 # survives a pause; /tmp doesn't), and prints the target as <machine>/<terminal>.
@@ -9,7 +11,7 @@
 # Exit 3: no supported host; prints the launch command for a person to run.
 set -euo pipefail
 
-agent="" brief="" name="" folder="" new_space="" host="" machine=""
+agent="" brief="" name="" folder="" new_space="" host="" machine="" model=""
 while (($#)); do
   (($# >= 2)) || { echo "$1 needs a value" >&2; exit 2; }
   case "$1" in
@@ -20,6 +22,7 @@ while (($#)); do
     --new-space) new_space="$2" ;;
     --host) host="$2" ;;
     --machine) machine="$2" ;;
+    --model) model="$2" ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift 2
@@ -28,6 +31,10 @@ done
 [[ -n "$agent" && -n "$brief" && -n "$name" ]] || { echo "--agent, --brief and --name are required" >&2; exit 2; }
 [[ "$brief" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "--brief must be an absolute path of [A-Za-z0-9._/-]" >&2; exit 2; }
 [[ -f "$brief" && -r "$brief" ]] || { echo "brief not a readable file: $brief" >&2; exit 2; }
+if [[ -n "$model" ]]; then
+  [[ "${agent##*/}" == omp || "${agent##*/}" == pi ]] || { echo "--model works only with --agent omp or pi" >&2; exit 2; }
+  [[ "$model" =~ ^[A-Za-z0-9._/-]+(:[a-z]+)?$ ]] || { echo "--model must be a provider/model[:thinking] selector" >&2; exit 2; }
+fi
 if [[ -n "$machine" ]]; then
   [[ -z "$host" || "$host" == herdr ]] || { echo "--machine works only in Herdr" >&2; exit 2; }
   host=herdr
@@ -51,10 +58,18 @@ else
 fi
 
 msg="Read ${run_brief:-$brief} and follow it."
+argv=("$agent")
+# omp's --model takes no ":<thinking>" suffix (pi's does); both take --thinking.
+if [[ "$model" == *:* ]]; then argv+=(--model "${model%%:*}" --thinking "${model#*:}")
+elif [[ -n "$model" ]]; then argv+=(--model "$model")
+fi
+argv+=("$msg")
+argv_json=$(printf '%s\0' "${argv[@]}" | jq -Rsc 'split("\u0000") | .[:-1]')
 
 # Single-quote for a POSIX shell. The quote and its escape live in variables so bash 3.2 matches bash 5.
 sq() { local q="'" r="'\\''"; printf "'%s'" "${1//$q/$r}"; }
-cmd="$(sq "$agent") $(sq "$msg")"
+cmd=""
+for a in "${argv[@]}"; do cmd+="${cmd:+ }$(sq "$a")"; done
 
 if [[ -z "$host" ]]; then
   if [[ -n "${HC_TERMINAL_ID:-}" ]]; then host=herdr
@@ -73,14 +88,14 @@ fi
 case "$host" in
   herdr)
     if [[ -n "$new_space" ]]; then
-      out=$(herdr-app do space.new "$(jq -nc --arg n "$new_space" --arg t "$name" --arg f "$folder" --arg a "$agent" --arg m "$msg" --arg h "$machine" \
-        '{name: $n, tab: $t, folder: $f, argv: [$a, $m], focus: false} + (if $h == "" then {} else {machine: $h} end)')")
+      out=$(herdr-app do space.new "$(jq -nc --arg n "$new_space" --arg t "$name" --arg f "$folder" --argjson argv "$argv_json" --arg h "$machine" \
+        '{name: $n, tab: $t, folder: $f, argv: $argv, focus: false} + (if $h == "" then {} else {machine: $h} end)')")
     else
       [[ -n "${HC_TERMINAL_ID:-}" ]] || { echo "--host herdr needs a Herdr terminal (HC_TERMINAL_ID unset)" >&2; exit 2; }
       # tab.new defaults to the focused space, which may not be the caller's: pass it explicitly.
       space=$(hc get "$HC_TERMINAL_ID" --json | jq -er '.labels["herdr.space"]')
-      out=$(herdr-app do tab.new "$(jq -nc --arg s "$space" --arg n "$name" --arg f "$folder" --arg a "$agent" --arg m "$msg" \
-        '{space: $s, name: $n, folder: $f, argv: [$a, $m], focus: false}')")
+      out=$(herdr-app do tab.new "$(jq -nc --arg s "$space" --arg n "$name" --arg f "$folder" --argjson argv "$argv_json" \
+        '{space: $s, name: $n, folder: $f, argv: $argv, focus: false}')")
     fi
     target=$(jq -er '.terminal' <<<"$out")
     [[ -z "$machine" || "$target" == */* ]] || target="$machine/$target"

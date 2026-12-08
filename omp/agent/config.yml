@@ -9,6 +9,9 @@ modelRoles:
   slow: ai-gw-anthropic-1m/anthropic/claude-opus-5-5:max
   default: ai-gw-anthropic-1m/anthropic/claude-opus-5-5:high
   tiny: local/qwen2.5-1.5b
+  # Side channels (titles, commit messages, progress summaries): GLM-5.3 Flash scores about
+  # Terra's level at half its cost (ADEEP dd-source_default). omp has no price for it, so stats show $0.
+  smol: ai-gw-logical/glm-5-3-flash:low
   vision: ai-gw-google/gemini-4-neon:medium
 # Model traffic goes through the Datadog AI Gateway (ai-gw-*). Workspaces' AWS setup
 # would otherwise expose OpenAI and other models directly through Bedrock.
@@ -29,8 +32,8 @@ task:
   agentModelOverrides:
     reviewer: ai-gw-google/gemini-4-neon:high
     security-reviewer: ai-gw-google/gemini-4-neon:high
-    scout: ai-gw-baseten/baseten/zai-org/GLM-5.3:high
-    sonic: ai-gw-baseten/baseten/zai-org/GLM-5.3-Flash:high
+    scout: ai-gw-logical/glm-5-3-flash:high
+    sonic: ai-gw-logical/glm-5-3-flash:high
     task: ai-gw-openai/openai/gpt-6.1-terra:max
 extensions:
   - ~/dd/datadog-pi-packages/packages/research-web/extensions/research-web/index.ts

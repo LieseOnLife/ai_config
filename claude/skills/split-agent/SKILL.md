@@ -51,13 +51,14 @@ The caller pid for an omp caller is `$PI_TERMINAL_OWNER_PID`. For other callers,
 Run the launcher with the same agent CLI you are running in (`omp`, `pi`, `claude`, `codex`):
 
 ```sh
-~/.pi/agent/skills/split-agent/scripts/open-tab.sh --agent <cli> --brief "$HOME/.local/state/split/<slug>.md" --name <tab name> [--folder <repo dir>] [--new-space "Project: workstream"] [--machine ws|ws2|ws3]
+~/.pi/agent/skills/split-agent/scripts/open-tab.sh --agent <cli> --brief "$HOME/.local/state/split/<slug>.md" --name <tab name> [--folder <repo dir>] [--new-space "Project: workstream"] [--machine ws|ws2|ws3] [--model <provider/model[:thinking]>]
 ```
 
 - It detects the host (Herdr, then tmux, then Ghostty or iTerm by `TERM_PROGRAM`), opens a tab in the caller's space or window, and prints `host=<host> target=<id>`. `--host` overrides the detection.
 - `--folder` defaults to your working directory; pass the repo the work lives in.
 - Tab name: the slug, or `<workstream>-<job>` inside a Herdr workstream space. Tabs need no permission to name.
 - Saje asked for a new Herdr space: add `--new-space "Project: workstream"` (Herdr only).
+- `--model` (omp and pi only) starts the agent on that model instead of the machine's default role. Leave it out unless your caller names one; the `swarm` skill picks it per slice.
 - On a workspace: make the worktree there first, so the space opens in it and its PR shows under the workstream: `hc exec --on <name> --timeout 300 sh -c 'cd /home/bits/dd/<repo> && git fetch -q origin && git worktree add -q ../<repo>-worktrees/<branch name> -b saje/<branch name> origin/<base>'` (`<base>` is `main`, or the upstream slice's branch). Then pass `--machine <name> --new-space "Project: workstream" --folder /home/bits/dd/<repo>-worktrees/<branch name>`, and say in the brief that the worktree exists. The launcher copies the brief to `~/.local/state/split/` there and prints the target as `<name>/<terminal>`.
 - **Exit 3** (no supported host: a plain terminal, Zed): show Saje the printed command and ask whether she'll run it or wants it run as a background subagent of yours.
   - She runs it: tell her the brief path; steps 3 and 4 are hers.

@@ -29,7 +29,7 @@ Saje comes and goes, so work as if she's away: a question can sit unanswered for
 
 **Blocked means parked.** When a real block stops a thread (a login only Saje can fix, a missing permission, a broken dependency), that thread stops: no other account, no skipped tests, hooks, or signing, and no retrying past once. Run `~/.pi/agent/scripts/away-check.sh` to find every broken login at once, put the exact fix under **Needs you**, and move to work the block doesn't touch. Every 5 minutes `~/.pi/agent/scripts/agent-supervisor.sh` restores sessions that died mid-turn and, once logins pass, sends a parked agent one nudge: retry the parked thread, and stay parked if it's still blocked.
 
-**Direction check at every PR boundary.** Before opening each PR, run the `direction-reviewer` agent with Saje's original words, your restatement, and the stack so far (no such agent here? brief a fresh subagent with `~/.omp/agent/agents/direction-reviewer.md` as its prompt, on `gpt-6-astra` at max effort when the harness can pick the model; when it can't, say so under **Needs you**). Correct course on **drifting**; on **wrong direction**, stop that line and put it under **Needs you**.
+**Direction check at every PR boundary.** Before opening each PR, run the `direction-reviewer` agent with Saje's original words, your restatement, and the stack so far (no such agent here? brief a fresh subagent with `~/.omp/agent/agents/direction-reviewer.md` as its prompt, on `gpt-6.1-sol` at high effort when the harness can pick the model; when it can't, say so under **Needs you**). Correct course on **drifting**; on **wrong direction**, stop that line and put it under **Needs you**.
 
 **Stack cap.** At most 4 PRs Saje hasn't reviewed in one stack, or 8 when she asked for small auto-reviewable PRs. At the cap, switch to other work.
 
@@ -149,11 +149,11 @@ Call an advisor subagent (fresh-context read-only reviewer) in these circumstanc
 
 **A `git push` is not "done" — it triggers this protocol, which you run automatically every time** (including force pushes and rebases). A `post-push` extension re-injects it on every push so it can't be forgotten. Don't declare a task complete while any step is outstanding.
 
-1. **Watch CI.** Never claim CI will pass. Resolve the PR (`gh pr view --json url -q .url`) and run `gh pr checks <url> --watch` until every check completes. Don't switch tasks or report "done" while checks run.
+1. **Watch CI with the script, not an agent.** Never claim CI will pass. Start `~/.pi/agent/scripts/pr-ci-wait.sh <PR URL> --sha <pushed sha>` as one async `bash` job (it ignores `devflow/mergegate`, costs no tokens, and its exit wakes you): 0 passed, 1 failed, 124 still pending (start it again), 3 no checks reported. Don't report "done" while it runs.
    - **`devflow/mergegate` on dd-source PRs requires a human approval** — it will sit `pending`/`in_progress` indefinitely (observed 5.5+ hrs) purely waiting on that, not because it's hung. If it's the *only* non-passing check, report it as "awaiting approval," not "stuck" — don't recommend a retrigger/empty-commit push for it specifically.
 
 2. **Triage failures before escalating:**
-   - *Flaky/infra* (timeout, network, dead runner, known-flaky test): re-run the failed job **once** (`gh run rerun <run-id> --failed`). Passes → note it, continue. Fails the same way → treat as real.
+   - *Flaky/infra* (timeout, network, dead runner, known-flaky test): re-run the failed job **once** (`gh run rerun <run-id> --failed`), or hand the script's failure list to one `ci-triage` agent, which reads the logs and re-runs flakes once. Passes → note it, continue. Fails the same way → treat as real.
    - *Real failure* (your change broke it): fix immediately and push the fix (re-triggers this protocol). Don't hand a fixable failure back to Saje.
    - *Ambiguous / needs Saje's call*: add the check name, log excerpt, and your recommendation to the report's **Needs you** list, then keep going with the rest.
 

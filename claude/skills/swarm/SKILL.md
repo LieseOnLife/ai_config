@@ -25,7 +25,7 @@ Workspaces: ws, ws2, ws3
 
 - **Depends on:** at most one upstream slice; its branch is the new slice's base. Stacks are chains or trees off `main`. Work that needs two unmerged stacks waits until one of them merges.
 - **Interface it provides:** what downstream slices may rely on: names, signatures, file paths, API shapes, precise enough for a downstream brief to quote.
-- **Lane:** as in `stacked-prs`, where the repo has the auto lane; otherwise leave it blank.
+- **Lane:** as in `stacked-prs`, where the repo has the auto lane; otherwise leave it blank. The lane also picks the slice's model at handoff (step 2).
 - **Machine:** `pool` for heavy builds and long test runs; `laptop` for prod access or anything needing Saje's logins. Pick the workspace at handoff (step 2), not in the plan.
 - **Workstream:** `<Project>: <feature>: 🐝Swarm: <PR>`, so every slice nests under the feature's one 🐝Swarm workstream in the sidebar. The AWS Org Transfer swarm, for example:
   ```
@@ -67,7 +67,9 @@ When capped, first close this swarm's done spaces if allowed (step 4). Otherwise
 
 For example, if all three workspaces are assigned, `ws` has 4 live agents, `ws2` has 2, and `ws3` is paused with a board estimate of 0, wake `ws3` and refresh its count before choosing. When all three have 4, wait only while a slot can open; otherwise park the next slice.
 
-For each ready slice, use the `split-agent` skill: `--new-space "<Project>: <feature>: 🐝Swarm: <PR>"`, and for workspace slices `--machine <name>`, with the worktree made first on top of the upstream's branch (split-agent step 2). For a restarted slice or continuation, reuse its existing branch and worktree on the original machine; wait for a slot there. The brief:
+For each ready slice, use the `split-agent` skill: `--new-space "<Project>: <feature>: 🐝Swarm: <PR>"`, and for workspace slices `--machine <name>`, with the worktree made first on top of the upstream's branch (split-agent step 2). For a restarted slice or continuation, reuse its existing branch and worktree on the original machine; wait for a slot there.
+
+Pass `--model` by lane: auto → `ai-gw-openai/openai/gpt-6.1-terra:high`; human or blank → `ai-gw-anthropic-200k/anthropic/claude-opus-5-5:high`. A Terra slice whose done contract fails grading twice continues on the Opus model, on the same branch and worktree; log it as `Decided:`. The brief:
 
 - **Depends on:** the upstream slice's branch and its interface, quoted from the board.
 - **Ownership:** this slice's branch and PR: it pushes every commit there, including restacks and review fixes while active. If retired, a continuation of this slice takes later work on the same branch. Other slices belong to their agents; the board belongs to the lead.
