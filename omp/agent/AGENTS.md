@@ -149,7 +149,7 @@ Call an advisor subagent (fresh-context read-only reviewer) in these circumstanc
 
 **A `git push` is not "done" — it triggers this protocol, which you run automatically every time** (including force pushes and rebases). A `post-push` extension re-injects it on every push so it can't be forgotten. Don't declare a task complete while any step is outstanding.
 
-1. **Watch CI with the script, not an agent.** Never claim CI will pass. Start `~/.pi/agent/scripts/pr-ci-wait.sh <PR URL> --sha <pushed sha>` as one async `bash` job (it ignores `devflow/mergegate`, costs no tokens, and its exit wakes you): 0 passed, 1 failed, 124 still pending (start it again), 3 no checks reported. Don't report "done" while it runs.
+1. **Watch CI with the script, not an agent.** Never claim CI will pass. Start `~/.pi/agent/scripts/pr-ci-wait.sh <PR URL> --sha <pushed sha>` as one async `bash` job with a timeout above its 55 minutes (`timeout: 3600`); it ignores `devflow/mergegate`, costs no tokens, and its exit wakes you: 0 passed, 1 failed, 124 still pending (start it again), 3 no checks reported. Don't report "done" while it runs.
    - **`devflow/mergegate` on dd-source PRs requires a human approval** — it will sit `pending`/`in_progress` indefinitely (observed 5.5+ hrs) purely waiting on that, not because it's hung. If it's the *only* non-passing check, report it as "awaiting approval," not "stuck" — don't recommend a retrigger/empty-commit push for it specifically.
 
 2. **Triage failures before escalating:**
@@ -157,7 +157,7 @@ Call an advisor subagent (fresh-context read-only reviewer) in these circumstanc
    - *Real failure* (your change broke it): fix immediately and push the fix (re-triggers this protocol). Don't hand a fixable failure back to Saje.
    - *Ambiguous / needs Saje's call*: add the check name, log excerpt, and your recommendation to the report's **Needs you** list, then keep going with the rest.
 
-3. **Auto-review your diff (major changes only** — new PR or ~50+ lines of real logic; skip typos/renames). Run one `reviewer` subagent on the diff; for security-sensitive code (auth, secrets, IAM, infra/access) add a `security-reviewer`. After a fix push, review only the fix delta. The `post-push-protocol` skill has the panel per lane. Auto-fix obvious/safe issues and push; list design-tradeoff findings under **Needs you** with file:line and a recommendation.
+3. **Auto-review your diff (major changes only** — new PR or ~50+ lines of real logic; skip typos/renames). Run the panel the `post-push-protocol` skill sets for the PR's lane: one `reviewer` for small auto-lane PRs; for human-lane PRs, one reviewer from each model family that didn't write the code. After a fix push, review only the fix delta. Auto-fix obvious/safe issues and push; list design-tradeoff findings under **Needs you** with file:line and a recommendation.
 
 4. **Address PR comments** (run the `/review-pr-comments` process unprompted):
    - *Bots* (codex, sonarcloud, codecov, github-actions, `*[bot]`): respond **definitively** — fix + reply, or reply why it's not applicable. Never leave an open question in a PR comment.

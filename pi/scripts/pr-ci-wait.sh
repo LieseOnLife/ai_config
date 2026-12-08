@@ -32,12 +32,28 @@ trap 'rm -f "$err"' EXIT
 
 pr_field() { gh pr view "$url" --json "$1" -q "$2"; }
 
+# Comments and reviews since the head commit, so the agent knows whether step 4 has work.
+comment_summary() {
+  local head since
+  head=$(pr_field headRefOid .headRefOid 2>/dev/null) || return 0
+  since=$(gh api "repos/$(sed -E 's#https://github.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")/commits/$head" -q .commit.committer.date 2>/dev/null) || return 0
+  gh pr view "$url" --json comments,reviews 2>/dev/null | jq -r --arg s "$since" '
+    [(.comments[] | {who: .author.login, at: .createdAt}), (.reviews[] | {who: .author.login, at: .submittedAt})]
+    | map(select(.at > $s)) as $new
+    | "comments since head: \($new | length)"
+      + (if ($new | length) > 0 then " (" + ([$new[].who] | unique | join(", ")) + ")" else "" end)' || true
+}
+
 while :; do
   # A just-pushed head can take a moment to show up on the PR.
   if [[ -n "$sha" ]]; then
-    head=$(pr_field headRefOid .headRefOid 2>/dev/null || true)
+    if ! head=$(pr_field headRefOid .headRefOid 2>"$err"); then
+      ((++gh_failures <= 5)) || { echo "gh pr view keeps failing for $url: $(head -c 300 "$err")" >&2; exit 2; }
+      sleep "$interval"; continue
+    fi
+    gh_failures=0
     if [[ "$head" != "$sha"* ]]; then
-      ((SECONDS < deadline)) || { echo "PR head is ${head:-unknown}, not $sha, after ${timeout}s" >&2; exit 124; }
+      ((SECONDS < deadline)) || { echo "PR head is $head, not $sha, after ${timeout}s" >&2; exit 124; }
       sleep "$interval"; continue
     fi
   fi
@@ -56,7 +72,7 @@ while :; do
   total=$(jq length <<<"$checks")
 
   if ((total == 0)); then
-    if ((SECONDS >= no_checks_grace)); then echo "no checks reported for $url"; exit 3; fi
+    if ((SECONDS >= no_checks_grace)); then echo "no checks reported for $url"; comment_summary; exit 3; fi
   elif [[ $(jq '[.[] | select(.bucket == "pending")] | length' <<<"$checks") == 0 ]]; then
     break
   fi
@@ -72,14 +88,6 @@ head=$(pr_field headRefOid .headRefOid)
 jq -r --arg h "${head:0:12}" '"checks @\($h): " + ([group_by(.bucket)[] | "\(.[0].bucket)=\(length)"] | join(" "))' <<<"$checks"
 jq -r '.[] | select(.bucket == "fail" or .bucket == "cancel") | "  FAIL \(.name) -> \(.link)"' <<<"$checks"
 
-# Comments since the head commit, so the agent knows whether step 4 has work.
-since=$(gh api "repos/$(sed -E 's#https://github.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")/commits/$head" -q .commit.committer.date 2>/dev/null || true)
-if [[ -n "$since" ]]; then
-  gh pr view "$url" --json comments,reviews 2>/dev/null | jq -r --arg s "$since" '
-    [(.comments[] | {who: .author.login, at: .createdAt}), (.reviews[] | {who: .author.login, at: .submittedAt})]
-    | map(select(.at > $s)) as $new
-    | "comments since head: \($new | length)"
-      + (if ($new | length) > 0 then " (" + ([$new[].who] | unique | join(", ")) + ")" else "" end)' || true
-fi
+comment_summary
 
 [[ $(jq '[.[] | select(.bucket == "fail" or .bucket == "cancel")] | length' <<<"$checks") == 0 ]]

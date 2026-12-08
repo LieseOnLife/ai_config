@@ -11,7 +11,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const PROTOCOL = `🔁 POST-PUSH PROTOCOL (automatic — you just ran \`git push\`). Load the \`post-push-protocol\` skill and run every step now, without being asked. PR checks go to the single \`PrWatch\` subagent: if it is still running, message it (\`write agent://PrWatch\`) with the PR + SHA — do NOT spawn another. The push is not "done" until CI is green (or escalated), major diffs are reviewed, and comments are handled.`;
+const PROTOCOL = `🔁 POST-PUSH PROTOCOL (automatic — you just ran \`git push\`). Load the \`post-push-protocol\` skill and run every step now, without being asked. CI waits on \`~/.pi/agent/scripts/pr-ci-wait.sh <PR URL> --sha <sha>\` as one async bash job (timeout 3600), not an agent. The push is not "done" until CI is green (or escalated), major diffs are reviewed, and comments are handled.`;
 
 export default function (pi: ExtensionAPI) {
   pi.on("tool_result", async (event) => {

@@ -57,6 +57,7 @@ SYNC_DIRS=(
 SYNC_FILES=(
     "agent/AGENTS.md"
     "agent/config.yml"
+    "agent/swarm-slice.yml"
     "agent/mcp.json"
     "marketplaces.json"
     "plugins/installed_plugins.json"
