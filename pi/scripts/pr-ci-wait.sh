@@ -91,6 +91,7 @@ while :; do
   if ((SECONDS >= deadline)); then
     echo "still pending after ${timeout}s:"
     jq -r '.[] | select(.bucket == "pending") | "  PEND \(.name)"' <<<"$checks"
+    ((total > 0)) || echo "  (only devflow/mergegate is reported; CI hasn't registered its checks yet)"
     exit 124
   fi
   sleep "$interval"
