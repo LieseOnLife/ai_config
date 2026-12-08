@@ -1,6 +1,6 @@
 ---
 name: swarm
-description: "Run one feature project as several agents at once: \"swarm this\", \"split this feature across agents\", \"run these slices in parallel\". Plan slices with dependencies, hand each to its own agent on the laptop or a workspace, start dependent slices when their upstream is graded, and grade the whole feature."
+description: "Run one feature project as several agents at once: \"swarm this\", \"split this feature across agents\", \"run these slices in parallel\". Plan slices with dependencies, hand each to its own agent on the laptop or a workspace, start dependent slices when their upstream is graded, sweep the whole feature with code-janitor, and grade it."
 ---
 
 # Swarm
@@ -43,7 +43,7 @@ The board also names its lead and keeps what Saje has to decide, so the `whats-u
 - A `## Needs you` section: one line per open question only Saje can answer, as `- <ISO time> · holds <slices> · <question> · options: (a) … (b) … · recommend <x>: <why>`. When she answers, in your chat or relayed as `Saje decided (via whats-up): …`, log `Saje decided: …` and act on it. Resume live parked agents with `hc send` and the watch file; put confirmed-ended slices back to `ready`. Their held dependents return to `waiting`. An answer that overrides one of your `Decided:` calls goes to every slice that call reached.
 - A `## Log` section, where each reversible call you make starts with `Decided:`.
 
-Write the feature's own done contract (`done-contract` skill, slug `<feature>`). Its rows cover the whole feature: every slice PR graded PASS at its current head, the end-to-end check that proves the assembled feature works (run at each stack's tip), and every stack verified clean.
+Write the feature's own done contract (`done-contract` skill, slug `<feature>`). Its rows cover the whole feature: every slice PR graded PASS at its current head, the janitor pass (step 5) finished with its report saved, the end-to-end check that proves the assembled feature works (run at each stack's tip), and every stack verified clean.
 
 Run the advisor planning gate on the board.
 
@@ -118,6 +118,15 @@ On recovery, inspect the old targets: set live slices `running` and re-add them 
 
 Done when no slice is `ready` or `running`, and no recovery is running.
 
-## 5. Grade the feature
+## 5. Janitor pass
+Skip this step when any slice is parked or held; step 6 parks the feature. Otherwise sweep the assembled feature once with the `code-janitor` skill (`~/.pi/agent/skills/code-janitor/SKILL.md`). Slices come from different agent sessions, so the smells that span slices (duplicate types, drifting patterns) are the ones no slice sees alone.
+
+1. **Audit.** `git fetch` in the laptop clone, then give one read-only subagent (omp: `reviewer`) code-janitor steps 2–3, unattended, with the board. Scope: each stack's `git diff origin/main...origin/<tip branch>`, read through `git show` and `git grep … origin/<tip branch>`, so nothing is checked out. It tags each finding with the slice that owns it: the slice whose own diff (`git diff origin/<parent>...origin/<slice>`) added the lines the fix changes; for a duplicate, the slice that added the later copy. Save the report as `~/.local/state/swarms/<feature>.janitor.md`.
+2. **Approve.** Log the mechanical tier as `Decided:`. When the judgment tier has findings, add one `## Needs you` line that holds no slices and points at the report, with your recommendation; the feature doesn't wait on it.
+3. **Route, bottom-up per stack.** Write each slice's mechanical findings next to its status file, `.status.md` becoming `.janitor.md` (on a workspace: `hc exec --on <name> -i -- sh -c 'cat > <path>' < <section file>`). Then send the slice, with `hc send`, or by handing it off again (step 4) when its space is closed: "Run code-janitor step 4 on the approved findings in `<path>`, touching only lines your PR added. Merge your parent first if it moved. Record any finding you reverted, with the reason, in your PR description. Then push, re-grade your done contract, and report `done: <PR URL>`." Add it back to the watch file and handle its events as in step 3, including the done check. A child starts only once its parent is done again, so it restacks onto the cleaned parent in the same pass as its own cleanup; a child with no findings whose parent changed just restacks (step 4).
+
+Done when the report is saved and every slice that had findings or a cleaned parent passed step 3's done check again. No mechanical findings: the report alone finishes the step.
+
+## 6. Grade the feature
 - **Any slice parked or held:** the feature is 🅿️ parked. Report the board and any questions under **Needs you**; skip the feature grade.
-- **Every slice done:** earn the feature contract's rows. Save the end-to-end check's output (through `hc exec --on <name> --timeout 600` when a tip is on a workspace) and each stack's clean-check output as logs in `~/.local/state/done-contracts/<feature>/`. Then grade it with the advisor by the `done-contract` skill, with this ground check in place of a single worktree's: for every slice PR, its URL and current `headRefOid`, a `VERDICT: PASS` at that head in its description, and passing checks; plus the saved logs. Report ✅ done only on `VERDICT: PASS`, with the board's final table in the report and in the feature's project-note callout.
+- **Every slice done:** earn the feature contract's rows. Save the end-to-end check's output (through `hc exec --on <name> --timeout 600` when a tip is on a workspace) and each stack's clean-check output as logs in `~/.local/state/done-contracts/<feature>/`. Then grade it with the advisor by the `done-contract` skill, with this ground check in place of a single worktree's: for every slice PR, its URL and current `headRefOid`, a `VERDICT: PASS` at that head in its description, and passing checks; plus the saved logs and the janitor report. Report ✅ done only on `VERDICT: PASS`, with the board's final table in the report and in the feature's project-note callout.
