@@ -12,13 +12,13 @@ You are running a surgical audit and de-bloating sweep on code that piled up tec
 
 ## 1. Set the scope
 1. **Arguments given** (`$ARGUMENTS`: a directory, an OpenSpec change, or a git range): that is the scope.
-2. **No arguments:** the files and hunks the current branch changed, `git diff $(git merge-base HEAD origin/main)`. A git range scopes the audit to its changed hunks; read the code around them for context, but findings sit only in changed lines.
+2. **No arguments:** the current branch's own diff, `git diff <base>...HEAD`. The base is `origin/<baseRefName>` of its PR (`gh pr view --json baseRefName -q .baseRefName`), so a stacked branch leaves its parent's lines alone; with no PR, the default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`). A git range scopes the audit to its changed hunks; read the code around them for context, but findings sit only in changed lines.
 3. **Neither** (no arguments, and no branch diff): ask Saje for an OpenSpec change or a directory, and wait for the answer. This is the only question that blocks the run.
 
 Done when the scope is a concrete list of files or hunks.
 
 ## 2. Audit the six bloat smells (read-only)
-Scan the scope and record every instance of these smells. Edit nothing yet. Before calling anything unused or single-use, count its references with `lsp` references (or `rg` across the repo where no language server runs): a finding rests on that count.
+Scan the scope and record every instance of these smells. Edit nothing yet. Before calling anything unused or single-use, count its references in the revision you audit: `lsp` references on a checkout of it, otherwise `git grep -w <name> <rev>` (or `rg` on the checkout), scoped in a monorepo to the owning domain (`domains/<team>/` in dd-source). A finding rests on that count.
 
 1. **Dead code and orphaned artifacts**
    - Unused imports, unreferenced helpers, unreachable branches, commented-out code blocks.
@@ -43,8 +43,8 @@ Scan the scope and record every instance of these smells. Edit nothing yet. Befo
    - Generic names (`data`, `result`, `item`, `temp`, `handleProcess`) that should name the domain thing.
 
 Tag each finding with its tier:
-- **mechanical**: provably behavior-preserving and local: zero-reference dead code, commented-out code, debug prints, narration comments, a nil check the types make impossible, guard-clause flattening.
-- **judgment**: changes shape or names: inlining an abstraction, narrowing or merging types, replacing a hierarchy, renames, syntax-consistency rewrites, removing a docstring on an exported symbol.
+- **mechanical**: provably behavior-preserving and local: dead code with zero references that is unexported or was added by the scope's diff, commented-out code, debug prints, narration comments, a nil check the types make impossible, guard-clause flattening.
+- **judgment**: changes shape or names, or reaches past the scope: inlining an abstraction, narrowing or merging types, replacing a hierarchy, renames, syntax-consistency rewrites, removing a docstring on an exported symbol, deleting an exported symbol that predates the diff (a scoped search can miss its callers).
 
 Done when every file in scope was read and each smell checked against it.
 
@@ -57,17 +57,17 @@ Stop and present a concise report before changing any file:
 - A recommended order: what to clean first.
 
 Then get approval:
-- **Saje is here:** ask which findings or modules she approves.
-- **Unattended** (she's away, a lead or brief started the run, or the question sits unanswered): approve the mechanical tier yourself and record it under **Decisions I made**; the judgment tier goes under **Needs you** with your recommendation.
+- **Saje started this run herself in this chat:** end the turn with the report and ask which findings or modules she approves.
+- **A lead or a brief started it:** approve the mechanical tier yourself and record it under **Decisions I made**; the judgment tier goes under **Needs you** with your recommendation.
 
 Done when the report exists and every finding is approved or set aside.
 
 ## 4. Clean up
-Apply only the approved findings, under these guardrails:
+Start on a clean worktree (`git status --porcelain` empty; changes you didn't make: stop and report them), and note the start sha. Apply only the approved findings, under these guardrails:
 
 1. **Work incrementally:** one logical module or feature at a time, never the whole repo in one pass.
 2. **Keep public APIs:** exported signatures, CLI flags and API routes stay backward-compatible unless Saje says otherwise.
 3. **Add no features:** a cleanup pass brings no new functionality, no new dependencies, and no "nice-to-have" error handling.
-4. **Verify each module:** after each module, run the repo's checks that cover its files (tests, typecheck, lint). A red check reverts that module's cleanup; it never gets patched around.
+4. **Verify each module:** after each module, run the repo's checks that cover its files (tests, typecheck, lint). Green: commit the module before starting the next. Red: discard that module's uncommitted edits (`git restore` its files); a red check never gets patched around.
 
-Done when every approved finding is applied and its module's checks are green, or reverted with the reason. Report the net line count (`git diff --shortstat`) against the start: it should be negative.
+Done when every approved finding is applied and committed with its module's checks green, or reverted with the reason. Report the net line count, `git diff --shortstat <start sha>`: it should be negative.
