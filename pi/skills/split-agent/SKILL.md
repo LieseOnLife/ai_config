@@ -8,10 +8,10 @@ argument-hint: "What to split off, and optionally a tab name or \"new space\""
 
 Hand one piece of work to a new agent in its own tab. This is a **full handoff**: the new agent owns the work from here on, and you drop it from your plan. The brief is the new agent's only context, so it must stand on its own.
 
-**On the workspace** (Saje says to outsource it, or the laptop is busy): run it on the Herdr machine `ws` with `--machine ws` (step 2). Paths in the brief are paths on `ws` (repos live under `/home/bits/dd/`), and the status file lives there too: read it with `hc exec --on ws cat /tmp/split-<slug>.status.md`. `agent://` doesn't reach `ws`; the ping line in `~/.config/herdr-app/AGENTS.local.md` takes its place.
+**On a workspace** (Saje says to outsource it, or the laptop is busy): run it on one of her Datadog Workspaces, the Herdr machines `ws`, `ws2` and `ws3` (`hc machine ls`), with `--machine <name>` (step 2). Pick the least loaded: `hc exec --on <name> uptime` for a connected one; a paused one costs a resume of up to 2 minutes. Before your first `hc exec` on the one you pick, wake it: `~/.pi/agent/skills/split-agent/scripts/wake.sh <name>` returns at once when it's running, and otherwise resumes it and waits until Herdr reaches it. It fails (exit 2 can't reach it, exit 3 commit signing broke in the resume) with the fix in its message: pick another workspace or the laptop, and put that fix under **Needs you**. Paths in the brief are paths on that machine (repos live under `/home/bits/dd/`), and so is the status file: read it with `hc exec --on <name> sh -c 'cat ~/.local/state/split/<slug>.status.md'`. `agent://` doesn't reach a workspace; the ping line in `~/.config/herdr-app/AGENTS.local.md` takes its place.
 
 ## 1. Write the brief
-Pick a short kebab-case slug for the work (`theme`, `pr7b-comments`). Delete any old `/tmp/split-<slug>.status.md` (on `ws`, there too: `hc exec --on ws rm -f /tmp/split-<slug>.status.md`), then write `/tmp/split-<slug>.md` with every section below; a section with nothing to say gets "none", never silence.
+Pick a short kebab-case slug for the work (`theme`, `pr7b-comments`). Briefs and status files live in `~/.local/state/split/`, because a workspace pause wipes `/tmp`. Delete any old `~/.local/state/split/<slug>.status.md` (on a workspace, there too: `hc exec --on <name> sh -c 'rm -f ~/.local/state/split/<slug>.status.md'`), then write `~/.local/state/split/<slug>.md` with every section below; a section with nothing to say gets "none", never silence.
 
 ```markdown
 # <one-line title>
@@ -39,32 +39,32 @@ Pick a short kebab-case slug for the work (`theme`, `pr7b-comments`). Delete any
 <Repo and base branch; work in a new worktree; how to open the PR; ai_config backup for AI config changes; the post-push protocol; the done-contract grade, then the graded table in the PR description; never merge. Name only skills the new agent's CLI has.>
 
 ## Report
-- First action: append `<ISO time> started` to `/tmp/split-<slug>.status.md`.
+- First action, before anything else: read `~/.local/state/split/<slug>.status.md`. It has a `done:` line: this is a restart (a workspace pause re-runs every pane's command), so stop after one line saying it's already done. It has `started` but no `done:`: you're resuming after a restart, so read your done contract and the worktree's git state, append `<ISO time> resumed`, and carry on from there. Otherwise append `<ISO time> started`.
 - On finishing or getting blocked, append `<ISO time> done: <PR URL or result>` or `<ISO time> blocked: <question>`.
 - <omp caller only> Also write that done or blocked line to `agent://<caller pid>`. If that fails, the status file is enough.
-- <`ws` only> The ping line from `~/.config/herdr-app/AGENTS.local.md`, word for word.
+- <workspace only> The ping line from `~/.config/herdr-app/AGENTS.local.md`, word for word.
 ```
 
-The caller pid for an omp caller is `$PI_TERMINAL_OWNER_PID`. For other callers, leave out the `<omp caller only>` line, and leave it out on `ws` too.
+The caller pid for an omp caller is `$PI_TERMINAL_OWNER_PID`. For other callers, leave out the `<omp caller only>` line, and leave it out on a workspace too.
 
 ## 2. Open the tab
 Run the launcher with the same agent CLI you are running in (`omp`, `pi`, `claude`, `codex`):
 
 ```sh
-~/.pi/agent/skills/split-agent/scripts/open-tab.sh --agent <cli> --brief /tmp/split-<slug>.md --name <tab name> [--folder <repo dir>] [--new-space "Project: workstream"] [--machine ws]
+~/.pi/agent/skills/split-agent/scripts/open-tab.sh --agent <cli> --brief "$HOME/.local/state/split/<slug>.md" --name <tab name> [--folder <repo dir>] [--new-space "Project: workstream"] [--machine ws|ws2|ws3]
 ```
 
 - It detects the host (Herdr, then tmux, then Ghostty or iTerm by `TERM_PROGRAM`), opens a tab in the caller's space or window, and prints `host=<host> target=<id>`. `--host` overrides the detection.
 - `--folder` defaults to your working directory; pass the repo the work lives in.
 - Tab name: the slug, or `<workstream>-<job>` inside a Herdr workstream space. Tabs need no permission to name.
 - Saje asked for a new Herdr space: add `--new-space "Project: workstream"` (Herdr only).
-- On the workspace: make the worktree there first, so the space opens in it and its PR shows under the workstream: `hc exec --on ws --timeout 300 sh -c 'cd /home/bits/dd/<repo> && git fetch -q origin && git worktree add -q ../<repo>-worktrees/<name> -b saje/<name> origin/<base>'` (`<base>` is `main`, or the upstream slice's branch). Then pass `--machine ws --new-space "Project: workstream" --folder /home/bits/dd/<repo>-worktrees/<name>`, and say in the brief that the worktree exists. The launcher copies the brief to the same path on `ws` and prints the target as `ws/<terminal>`.
+- On a workspace: make the worktree there first, so the space opens in it and its PR shows under the workstream: `hc exec --on <name> --timeout 300 sh -c 'cd /home/bits/dd/<repo> && git fetch -q origin && git worktree add -q ../<repo>-worktrees/<branch name> -b saje/<branch name> origin/<base>'` (`<base>` is `main`, or the upstream slice's branch). Then pass `--machine <name> --new-space "Project: workstream" --folder /home/bits/dd/<repo>-worktrees/<branch name>`, and say in the brief that the worktree exists. The launcher copies the brief to `~/.local/state/split/` there and prints the target as `<name>/<terminal>`.
 - **Exit 3** (no supported host: a plain terminal, Zed): show Saje the printed command and ask whether she'll run it or wants it run as a background subagent of yours.
   - She runs it: tell her the brief path; steps 3 and 4 are hers.
   - Subagent: give it the brief as its whole task, tell Saje it's running, and skip steps 3 and 4. It is still a handoff.
 
 ## 3. Confirm it started
-Wait for `started` in one command: `for i in $(seq 60); do grep -q started /tmp/split-<slug>.status.md 2>/dev/null && break; sleep 2; done`. On `ws`, run the same loop there: `hc exec --on ws --timeout 130 sh -c 'for i in $(seq 60); do grep -q started /tmp/split-<slug>.status.md 2>/dev/null && exit 0; sleep 2; done; exit 1'`. Found: go to step 4. Not found after 2 minutes: look at the tab (`hc read <target> | tail` in Herdr, `tmux capture-pane -p -t <target> | tail` in tmux; ask Saje to look in Ghostty or iTerm), report what you see, and stop there. A claude or codex tab often waits on a folder-trust or approval prompt that only Saje can answer.
+Wait for `started` in one command: `for i in $(seq 60); do grep -q started ~/.local/state/split/<slug>.status.md 2>/dev/null && break; sleep 2; done`. On a workspace, run the same loop there: `hc exec --on <name> --timeout 130 sh -c 'for i in $(seq 60); do grep -q started ~/.local/state/split/<slug>.status.md 2>/dev/null && exit 0; sleep 2; done; exit 1'`. Found: go to step 4. Not found after 2 minutes: look at the tab (`hc read <target> | tail` in Herdr, `tmux capture-pane -p -t <target> | tail` in tmux; ask Saje to look in Ghostty or iTerm), report what you see, and stop there. A claude or codex tab often waits on a folder-trust or approval prompt that only Saje can answer.
 
 ## 4. Hand off
 Tell Saje in one line: the tab name and where it opened, and the brief path. From then on, a report from the new agent (a message, or a status line Saje asks about) gets relayed to Saje in one line; the work stays with the new agent.

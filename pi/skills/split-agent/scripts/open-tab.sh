@@ -2,8 +2,9 @@
 # Open a new tab running an agent CLI whose first message is "Read <brief> and follow it."
 # Usage: open-tab.sh --agent <cli> --brief <path> --name <tab name>
 #                    [--folder <dir>] [--new-space <name>] [--machine <herdr machine>] [--host herdr|tmux|ghostty|iterm]
-# --machine runs the agent on another Herdr machine (e.g. ws): it needs --new-space and --folder,
-# copies the brief to the same path there, and prints the target as <machine>/<terminal>.
+# --machine runs the agent on another Herdr machine (e.g. ws, ws2): it needs --new-space and --folder,
+# resumes a paused Datadog Workspace first, copies the brief to ~/.local/state/split/ there (it
+# survives a pause; /tmp doesn't), and prints the target as <machine>/<terminal>.
 # Prints "host=<host> target=<id>" on success.
 # Exit 3: no supported host; prints the launch command for a person to run.
 set -euo pipefail
@@ -26,16 +27,22 @@ done
 
 [[ -n "$agent" && -n "$brief" && -n "$name" ]] || { echo "--agent, --brief and --name are required" >&2; exit 2; }
 [[ "$brief" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "--brief must be an absolute path of [A-Za-z0-9._/-]" >&2; exit 2; }
-[[ -r "$brief" ]] || { echo "brief not readable: $brief" >&2; exit 2; }
+[[ -f "$brief" && -r "$brief" ]] || { echo "brief not a readable file: $brief" >&2; exit 2; }
 if [[ -n "$machine" ]]; then
   [[ -z "$host" || "$host" == herdr ]] || { echo "--machine works only in Herdr" >&2; exit 2; }
   host=herdr
   [[ -n "$new_space" && -n "$folder" ]] || { echo "--machine needs --new-space and --folder (a path on $machine)" >&2; exit 2; }
+  # A paused workspace: resume it and wait for Herdr to reconnect.
+  "$(dirname -- "$0")/wake.sh" "$machine" || exit 2
   hc exec --on "$machine" test -d "$folder" </dev/null || { echo "folder not found on $machine: $folder" >&2; exit 2; }
   # A login shell finds ~/.local/bin; Herdr starts argv[0] without one, so pass its absolute path.
   agent=$(hc exec --on "$machine" zsh -lc 'command -v "$1"' _ "$agent" </dev/null 2>/dev/null) && [[ "$agent" == /* ]] \
     || { echo "agent CLI not on PATH on $machine" >&2; exit 2; }
-  hc file write --on "$machine" "$brief" <"$brief" >/dev/null || { echo "couldn't copy the brief to $machine" >&2; exit 2; }
+  dir=$(hc exec --on "$machine" sh -c 'd="$HOME/.local/state/split" && mkdir -p "$d" && chmod 700 "$d" && printf %s "$d"' </dev/null) \
+    && [[ "$dir" =~ ^/[A-Za-z0-9._/-]+/\.local/state/split$ && "$dir" != *..* ]] \
+    || { echo "couldn't make ~/.local/state/split on $machine" >&2; exit 2; }
+  run_brief="$dir/${brief##*/}"
+  hc file write --on "$machine" "$run_brief" <"$brief" >/dev/null || { echo "couldn't copy the brief to $machine" >&2; exit 2; }
 else
   folder=${folder:-$PWD}
   [[ -d "$folder" ]] || { echo "folder not found: $folder" >&2; exit 2; }
@@ -43,7 +50,7 @@ else
   command -v "$agent" >/dev/null || { echo "agent CLI not on PATH: $agent" >&2; exit 2; }
 fi
 
-msg="Read $brief and follow it."
+msg="Read ${run_brief:-$brief} and follow it."
 
 # Single-quote for a POSIX shell. The quote and its escape live in variables so bash 3.2 matches bash 5.
 sq() { local q="'" r="'\\''"; printf "'%s'" "${1//$q/$r}"; }
