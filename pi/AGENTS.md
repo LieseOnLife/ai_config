@@ -157,7 +157,7 @@ Call an advisor subagent (fresh-context read-only reviewer) in these circumstanc
    - *Real failure* (your change broke it): fix immediately and push the fix (re-triggers this protocol). Don't hand a fixable failure back to Saje.
    - *Ambiguous / needs Saje's call*: add the check name, log excerpt, and your recommendation to the report's **Needs you** list, then keep going with the rest.
 
-3. **Auto-review your diff (major changes only** — new PR or ~50+ lines of real logic; skip typos/renames). Run a `reviewer` subagent (pi-subagents) on the diff; for security-sensitive code (auth, secrets, IAM, infra/access) run a second `reviewer` with a security brief. Auto-fix obvious/safe issues and push; list design-tradeoff findings under **Needs you** with file:line and a recommendation.
+3. **Auto-review your diff (major changes only** — new PR or ~50+ lines of real logic; skip typos/renames). Run one `reviewer` subagent on the diff; for security-sensitive code (auth, secrets, IAM, infra/access) add a `security-reviewer`. After a fix push, review only the fix delta. The `post-push-protocol` skill has the panel per lane. Auto-fix obvious/safe issues and push; list design-tradeoff findings under **Needs you** with file:line and a recommendation.
 
 4. **Address PR comments** (run the `/review-pr-comments` process unprompted):
    - *Bots* (codex, sonarcloud, codecov, github-actions, `*[bot]`): respond **definitively** — fix + reply, or reply why it's not applicable. Never leave an open question in a PR comment.

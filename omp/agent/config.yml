@@ -19,6 +19,12 @@ disabledProviders:
   - amazon-bedrock
   - bedrock-mantle
 defaultThinkingLevel: medium
+# Swarm slices run on these two models; a 120k trigger keeps their re-read context small.
+# The 1M Opus default (interactive sessions) keeps the reserve-based threshold.
+compaction:
+  modelThresholds:
+    ai-gw-openai/openai/gpt-6.1-terra: f120000
+    ai-gw-anthropic-200k/anthropic/claude-opus-5-5: f120000
 steeringMode: all
 followUpMode: all
 startup:
@@ -30,8 +36,8 @@ skills:
     - ~/repos/obsidian-vault-template/skills
 task:
   agentModelOverrides:
-    reviewer: ai-gw-google/gemini-4-neon:high
-    security-reviewer: ai-gw-google/gemini-4-neon:high
+    reviewer: ai-gw-openai/openai/gpt-6.1-sol:high
+    security-reviewer: ai-gw-openai/openai/gpt-6.1-sol:high
     scout: ai-gw-logical/glm-5-3-flash:high
     sonic: ai-gw-logical/glm-5-3-flash:high
     task: ai-gw-openai/openai/gpt-6.1-terra:max
