@@ -229,9 +229,12 @@ $dry || awk -v keep="${seen_addrs:-}" 'index(keep, " " $1 " ") > 0' "$STATE/sess
 # went quiet, once per stretch of work, and pause one that has had nothing to do for a while.
 # Opt out per workspace: touch $STATE/no-resume-<name> or $STATE/no-pause-<name>.
 if [[ "$(uname)" == Darwin ]] && command -v workspaces >/dev/null; then
-  machines=$(hc machine ls --json 2>/dev/null </dev/null | jq -r '.machines[] | "\(.name) \(.host) \(.state)"')
+  # Workspace names come from the ssh targets set on this laptop (workspace-<name>), not from the
+  # hostname a machine reports about itself; other Herdr machines aren't ours to pause.
+  machines=$(hc machine ls --json 2>/dev/null </dev/null | jq -r '.machines[]
+    | select((.target // "") | test("^workspace-[a-z0-9][a-z0-9-]*$")) | "\(.name) \(.target | ltrimstr("workspace-")) \(.state)"')
   pause_after=${AGENT_SUPERVISOR_PAUSE_AFTER:-7200}
-  WS_MARKS="$HOME/.local/state/ws-pool"; mkdir -p "$WS_MARKS"
+  WS_MARKS="$HOME/.local/state/ws-pool"; mkdir -m 700 -p "$WS_MARKS"
   workspaces list >"$STATE/workspaces.out" 2>&1 </dev/null; listed=$?
   ws_state() { awk -v h="$1" 'f && NF >= 4 && $1 == h { print $3; exit } /^NAME/ { f = 1 }' "$STATE/workspaces.out"; }
   # Rules over hc get terminals. active: working, or a 🔁 glance (its turn ended while background
@@ -285,7 +288,7 @@ if [[ "$(uname)" == Darwin ]] && command -v workspaces >/dev/null; then
     say "workspace $host ($machine): nothing to wait for since $(date -r "$busy" '+%H:%M'); pausing it (opt out: touch $STATE/no-pause-$host)"
     # The mark keeps Herdr's and wmux's background ssh from resuming it (ws-proxy.sh).
     $dry || touch "$WS_MARKS/paused-$host"
-    if act workspaces pause "$host"; then
+    if act workspaces pause -- "$host"; then
       # Idle now, so drop its working record too: the resume below is for workspaces paused mid-work.
       $dry || { touch "$WS_MARKS/paused-$host"; drop ws-busy "$host "; drop ws-working "$host "; }
     else
@@ -302,7 +305,7 @@ if [[ "$(uname)" == Darwin ]] && command -v workspaces >/dev/null; then
       [[ -z "$resumed" ]] || (( resumed < worked && now - resumed >= 43200 )) || continue
       say "workspace $host: paused while its agents were working; resuming it (opt out: touch $STATE/no-resume-$host)"
       $dry || rm -f "$WS_MARKS/paused-$host"
-      act workspaces resume "$host" && ! $dry && { drop ws-resumed "$host "; echo "$host $now" >>"$STATE/ws-resumed"; }
+      act workspaces resume -- "$host" && ! $dry && { drop ws-resumed "$host "; echo "$host $now" >>"$STATE/ws-resumed"; }
     done 6< <(awk 'f && NF >= 4 { print $1, $3 } /^NAME/ { f = 1 }' "$STATE/workspaces.out")
   else
     say "workspaces list failed: $(head -1 "$STATE/workspaces.out")"; status=1
