@@ -7,18 +7,25 @@
 set -uo pipefail
 
 machine=${1:?usage: wake.sh <herdr machine>}
-mline() { hc machine ls --json </dev/null | jq -r --arg m "$machine" '.machines[] | select(.name == $m) | "\(.host) \(.state)"'; }
+# The workspace name comes from the ssh target set on this laptop (workspace-<name>), not from the
+# hostname the machine reports about itself.
+mline() { hc machine ls --json </dev/null | jq -r --arg m "$machine" '.machines[] | select(.name == $m) | "\(.target // "") \(.state)"'; }
 line=$(mline)
 [[ -n "$line" ]] || { echo "no Herdr machine named $machine" >&2; exit 2; }
-host=${line%% *}
+target=${line%% *}
 [[ "${line#* }" == connected ]] && exit 0
-# Drop agent-supervisor's pause mark first, so Herdr's ssh (through ws-proxy.sh) may connect again.
-rm -f "$HOME/.local/state/ws-pool/paused-$host"
-command -v workspaces >/dev/null && workspaces resume "$host" </dev/null >&2 \
-  || { echo "$machine is ${line#* } and couldn't be resumed" >&2; exit 2; }
+host=${target#workspace-}
+[[ "$target" == workspace-* && "$host" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "$machine (${target:-no ssh target}) isn't a Datadog Workspace" >&2; exit 2; }
+# Drop agent-supervisor's pause mark first, so Herdr's ssh (through ws-proxy.sh) may connect again;
+# put it back if the resume fails, so background ssh doesn't resume it later.
+mark="$HOME/.local/state/ws-pool/paused-$host" had_mark=false
+[[ -e "$mark" ]] && had_mark=true
+rm -f "$mark"
+command -v workspaces >/dev/null && workspaces resume -- "$host" </dev/null >&2 \
+  || { $had_mark && touch "$mark"; echo "$machine is ${line#* } and couldn't be resumed" >&2; exit 2; }
 connected=false
 for _ in $(seq 60); do
-  [[ "$(mline)" == "$host connected" ]] && { connected=true; break; }
+  [[ "$(mline)" == "$target connected" ]] && { connected=true; break; }
   sleep 5
 done
 $connected || { echo "$machine didn't reconnect within 5 minutes of resuming" >&2; exit 2; }
