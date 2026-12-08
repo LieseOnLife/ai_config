@@ -52,16 +52,21 @@ EOF
 esac
 
 [[ -d "$LOGS" ]] || { echo "error: no log folder at $LOGS" >&2; exit 1; }
-# lsof reports resolved paths (/private/var/…), so match against the real folder path.
-LOGS=$(cd "$LOGS" && pwd -P)
 mkdir -p "$STATE"
-# Logs a running iTerm session still writes to; compressing one would cut its log off.
-open_logs=$(lsof -Fn +D "$LOGS" 2>/dev/null | sed -n 's/^n//p' | sort -u)
 
 before=$(du -sk "$LOGS" | cut -f1)
 done_count=0 skipped=0 failed=0
 while IFS= read -r -d '' f; do
-  if grep -qxF "$f" <<<"$open_logs"; then skipped=$((skipped + 1)); continue; fi
+  # A log a running iTerm session still writes to must stay: gzip would unlink it and the
+  # session's later output would be lost. Ask lsof about this exact file. It prints PIDs when
+  # the file is open and exits 1 silently when it isn't; anything else means we can't tell,
+  # so leave the file alone and report it.
+  pids=$(lsof -t -- "$f" 2>"$STATE/lsof.err"); rc=$?
+  if [[ -n "$pids" ]]; then skipped=$((skipped + 1)); continue; fi
+  if (( rc != 1 )) || [[ -s "$STATE/lsof.err" ]]; then
+    echo "  can't tell whether $f is open (lsof exit $rc): $(head -1 "$STATE/lsof.err")"
+    failed=$((failed + 1)); continue
+  fi
   if gzip -6 "$f"; then done_count=$((done_count + 1)); else failed=$((failed + 1)); fi
 done < <(find "$LOGS" -maxdepth 1 -type f -name '*.log' -mtime +1 -print0)
 after=$(du -sk "$LOGS" | cut -f1)
