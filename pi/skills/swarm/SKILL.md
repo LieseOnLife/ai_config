@@ -14,13 +14,19 @@ Slice the feature with the `stacked-prs` skill, then write the **board** at `~/.
 
 | PR | Purpose (one behavior) | Est. diff | Depends on | Interface it provides | Lane | Machine | Workstream | Target | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| pr1 | … | ~250 | — | `pool.Reserve(ctx, req) (Lease, error)` in `libs/go/cavm/pool/reserve.go` | auto | ws2 | `Pooling: fallback: pr1` | | waiting |
+| pr1.1 | … | ~250 | — | `pool.Reserve(ctx, req) (Lease, error)` in `libs/go/cavm/pool/reserve.go` | auto | ws2 | `Pooling: AWS Org Transfer: 🐝Swarm: pr1.1` | | waiting |
 
 - **Depends on:** at most one upstream slice; its branch is the new slice's base. Stacks are chains or trees off `main`. Work that needs two unmerged stacks waits until one of them merges.
 - **Interface it provides:** what downstream slices may rely on: names, signatures, file paths, API shapes, precise enough for a downstream brief to quote.
 - **Lane:** as in `stacked-prs`, where the repo has the auto lane; otherwise leave it blank.
 - **Machine:** a workspace from Saje's pool (`ws`, `ws2`, `ws3`; `hc machine ls`) for heavy builds and long test runs; the laptop for prod access or anything needing Saje's logins. Spread slices by load (`uptime`, `hc exec --on <name> uptime`): load above a machine's core count means it takes no more. A paused workspace costs up to 2 minutes to resume (split-agent's `wake.sh`); the supervisor pauses idle ones again.
-- **Workstream:** `<Project>: <feature>: prN`, so slices nest under the feature's workstream in the sidebar.
+- **Workstream:** `<Project>: <feature>: 🐝Swarm: <PR>`, so every slice nests under the feature's one 🐝Swarm workstream in the sidebar. The AWS Org Transfer swarm, for example:
+  ```
+  Pooling: AWS Org Transfer                    the feature; the lead runs here
+    Pooling: AWS Org Transfer: 🐝Swarm           one space, a shell tab
+      Pooling: AWS Org Transfer: 🐝Swarm: pr1.1  a slice agent
+      Pooling: AWS Org Transfer: 🐝Swarm: ci1    a slice agent
+  ```
 - **Status:** waiting, ready, running, done, parked, or held (waiting on a parked upstream).
 - **Stack cap:** each stack keeps the AGENTS.md cap (4 PRs Saje hasn't reviewed, 8 when she asked for small auto-reviewable PRs). A bigger feature becomes several stacks off `main`; say so in the plan.
 
@@ -31,7 +37,15 @@ Run the advisor planning gate on the board.
 Done when every slice has all its columns filled, the feature contract is all FAIL, and the advisor's findings are folded in.
 
 ## 2. Hand off every ready slice
-For each ready slice, use the `split-agent` skill: `--new-space "<Project>: <feature>: prN"`, and for workspace slices `--machine <name>`, with the worktree made first on top of the upstream's branch (split-agent step 2). The brief:
+Before the first handoff, make the 🐝Swarm space on the laptop. The sidebar nests a space only under a space that exists, so keep it open while any slice runs:
+
+```sh
+n="<Project>: <feature>: 🐝Swarm"
+herdr-app ls | jq -e --arg n "$n" 'any(.spaces[]; .name == $n)' >/dev/null \
+  || herdr-app do space.new "$(jq -nc --arg n "$n" '{name: $n, folder: env.HOME, machine: "", focus: false}')"
+```
+
+For each ready slice, use the `split-agent` skill: `--new-space "<Project>: <feature>: 🐝Swarm: <PR>"`, and for workspace slices `--machine <name>`, with the worktree made first on top of the upstream's branch (split-agent step 2). The brief:
 
 - **Depends on:** the upstream slice's branch and its interface, quoted from the board.
 - **Ownership:** this slice's branch and PR, for the whole swarm: it pushes every commit there, including restacks and review fixes. Other slices belong to their agents; the board belongs to the lead.
