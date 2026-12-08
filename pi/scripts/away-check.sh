@@ -112,6 +112,7 @@ if ! $logins_only && [[ "$(uname)" == Darwin ]]; then
   else warn "power: on battery; local agents stop when the Mac sleeps, so run long work on the workspace"; fi
   job_health "vault sync to workspaces" "$(launchd_has com.lieseonlife.vault-ws-sync)" "$HOME/.local/state/vault-ws-sync" vault-ws-sync.sh
   job_health "agent supervisor" "$(launchd_has com.lieseonlife.agent-supervisor)" "$HOME/.local/state/agent-supervisor" agent-supervisor.sh
+  job_health "herdr copy sync" "$(launchd_has com.lieseonlife.herdr-copy-sync)" "$HOME/.local/state/herdr-copy-sync" herdr-copy-sync.sh
   lost_turns
 fi
 
