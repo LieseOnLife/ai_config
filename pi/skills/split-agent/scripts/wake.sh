@@ -16,8 +16,13 @@ target=${line%% *}
 [[ "${line#* }" == connected ]] && exit 0
 host=${target#workspace-}
 [[ "$target" == workspace-* && "$host" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "$machine (${target:-no ssh target}) isn't a Datadog Workspace" >&2; exit 2; }
+# Drop agent-supervisor's pause mark first, so Herdr's ssh (through ws-proxy.sh) may connect again;
+# put it back if the resume fails, so background ssh doesn't resume it later.
+mark="$HOME/.local/state/ws-pool/paused-$host" had_mark=false
+[[ -e "$mark" ]] && had_mark=true
+rm -f "$mark"
 command -v workspaces >/dev/null && workspaces resume -- "$host" </dev/null >&2 \
-  || { echo "$machine is ${line#* } and couldn't be resumed" >&2; exit 2; }
+  || { $had_mark && touch "$mark"; echo "$machine is ${line#* } and couldn't be resumed" >&2; exit 2; }
 connected=false
 for _ in $(seq 60); do
   [[ "$(mline)" == "$target connected" ]] && { connected=true; break; }
