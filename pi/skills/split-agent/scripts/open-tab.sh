@@ -38,7 +38,7 @@ if [[ -n "$machine" ]]; then
   # A login shell finds ~/.local/bin; Herdr starts argv[0] without one, so pass its absolute path.
   agent=$(hc exec --on "$machine" zsh -lc 'command -v "$1"' _ "$agent" </dev/null 2>/dev/null) && [[ "$agent" == /* ]] \
     || { echo "agent CLI not on PATH on $machine" >&2; exit 2; }
-  dir=$(hc exec --on "$machine" sh -c 'mkdir -m 700 -p "$HOME/.local/state/split" && printf %s "$HOME/.local/state/split"' </dev/null) \
+  dir=$(hc exec --on "$machine" sh -c 'd="$HOME/.local/state/split" && mkdir -p "$d" && chmod 700 "$d" && printf %s "$d"' </dev/null) \
     && [[ "$dir" =~ ^/[A-Za-z0-9._/-]+/\.local/state/split$ && "$dir" != *..* ]] \
     || { echo "couldn't make ~/.local/state/split on $machine" >&2; exit 2; }
   run_brief="$dir/${brief##*/}"
