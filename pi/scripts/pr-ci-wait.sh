@@ -26,17 +26,24 @@ done
 
 deadline=$((SECONDS + timeout))
 no_checks_grace=$((timeout < 300 ? timeout : 300))
-gh_failures=0
+no_checks_since=""
+view_failures=0 checks_failures=0 head=""
 err=$(mktemp)
 trap 'rm -f "$err"' EXIT
 
 pr_field() { gh pr view "$url" --json "$1" -q "$2"; }
 
+# A gh call failed: give up with exit 2 after 5 in a row or at the deadline, else wait and retry.
+retry_or_fail() {
+  if (($2 > 5 || SECONDS >= deadline)); then echo "$1 keeps failing for $url: $(head -c 300 "$err")" >&2; exit 2; fi
+  sleep "$interval"
+}
+
 # Comments and reviews since the head commit, so the agent knows whether step 4 has work.
 comment_summary() {
-  local head since
-  head=$(pr_field headRefOid .headRefOid 2>/dev/null) || return 0
-  since=$(gh api "repos/$(sed -E 's#https://github.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")/commits/$head" -q .commit.committer.date 2>/dev/null) || return 0
+  local h=$1 since
+  [[ -n "$h" ]] || h=$(pr_field headRefOid .headRefOid 2>/dev/null) || return 0
+  since=$(gh api "repos/$(sed -E 's#https://github.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")/commits/$h" -q .commit.committer.date 2>/dev/null) || return 0
   gh pr view "$url" --json comments,reviews 2>/dev/null | jq -r --arg s "$since" '
     [(.comments[] | {who: .author.login, at: .createdAt}), (.reviews[] | {who: .author.login, at: .submittedAt})]
     | map(select(.at > $s)) as $new
@@ -48,10 +55,9 @@ while :; do
   # A just-pushed head can take a moment to show up on the PR.
   if [[ -n "$sha" ]]; then
     if ! head=$(pr_field headRefOid .headRefOid 2>"$err"); then
-      ((++gh_failures <= 5)) || { echo "gh pr view keeps failing for $url: $(head -c 300 "$err")" >&2; exit 2; }
-      sleep "$interval"; continue
+      view_failures=$((view_failures + 1)); retry_or_fail "gh pr view" "$view_failures"; continue
     fi
-    gh_failures=0
+    view_failures=0
     if [[ "$head" != "$sha"* ]]; then
       ((SECONDS < deadline)) || { echo "PR head is $head, not $sha, after ${timeout}s" >&2; exit 124; }
       sleep "$interval"; continue
@@ -60,21 +66,27 @@ while :; do
 
   # gh exits nonzero while checks are pending or failing, and prints only an error when there
   # are none yet; the JSON is what counts.
-  checks=$(gh pr checks "$url" --json name,state,bucket,link 2>"$err" || true)
-  if [[ -z "$checks" ]] && grep -q "no checks reported" "$err"; then
-    checks="[]"
-  elif ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$checks"; then
-    ((++gh_failures <= 5)) || { echo "gh pr checks keeps failing for $url: $(head -c 300 "$err")" >&2; exit 2; }
-    sleep "$interval"; continue
+  raw=$(gh pr checks "$url" --json name,state,bucket,link 2>"$err" || true)
+  if [[ -z "$raw" ]] && grep -q "no checks reported" "$err"; then
+    raw="[]"
+  elif ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$raw"; then
+    checks_failures=$((checks_failures + 1)); retry_or_fail "gh pr checks" "$checks_failures"; continue
   fi
-  gh_failures=0
-  checks=$(jq -c '[.[] | select(.name != "devflow/mergegate")]' <<<"$checks")
+  checks_failures=0
+  checks=$(jq -c '[.[] | select(.name != "devflow/mergegate")]' <<<"$raw")
   total=$(jq length <<<"$checks")
 
-  if ((total == 0)); then
-    if ((SECONDS >= no_checks_grace)); then echo "no checks reported for $url"; comment_summary; exit 3; fi
-  elif [[ $(jq '[.[] | select(.bucket == "pending")] | length' <<<"$checks") == 0 ]]; then
-    break
+  # "No checks" only when the PR has none at all, for 5 minutes after its head is current.
+  if [[ $(jq length <<<"$raw") == 0 ]]; then
+    no_checks_since=${no_checks_since:-$SECONDS}
+    if ((SECONDS - no_checks_since >= no_checks_grace)); then
+      echo "no checks reported for $url"; comment_summary "$head"; exit 3
+    fi
+  else
+    no_checks_since=""
+    if ((total > 0)) && [[ $(jq '[.[] | select(.bucket == "pending")] | length' <<<"$checks") == 0 ]]; then
+      break
+    fi
   fi
   if ((SECONDS >= deadline)); then
     echo "still pending after ${timeout}s:"
@@ -84,10 +96,10 @@ while :; do
   sleep "$interval"
 done
 
-head=$(pr_field headRefOid .headRefOid)
+[[ -n "$head" ]] || head=$(pr_field headRefOid .headRefOid 2>/dev/null) || head=""
 jq -r --arg h "${head:0:12}" '"checks @\($h): " + ([group_by(.bucket)[] | "\(.[0].bucket)=\(length)"] | join(" "))' <<<"$checks"
 jq -r '.[] | select(.bucket == "fail" or .bucket == "cancel") | "  FAIL \(.name) -> \(.link)"' <<<"$checks"
 
-comment_summary
+comment_summary "$head"
 
 [[ $(jq '[.[] | select(.bucket == "fail" or .bucket == "cancel")] | length' <<<"$checks") == 0 ]]
