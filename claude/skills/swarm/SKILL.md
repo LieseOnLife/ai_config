@@ -33,7 +33,7 @@ Slice the feature with the `stacked-prs` skill, then write the **board** at `~/.
 The board also names its lead and keeps what Saje has to decide, so the `whats-up` skill can show her from any tab:
 
 - `Lead: <your $HC_TERMINAL_ID> in <your workstream>` as its first line under the title.
-- A `## Needs you` section: one line per open question only Saje can answer, as `- <ISO time> · holds <slices> · <question> · options: (a) … (b) … · recommend <x>: <why>`. When she answers, in your chat or relayed as `Saje decided (via whats-up): …`, remove the line and log the answer.
+- A `## Needs you` section: one line per open question only Saje can answer, as `- <ISO time> · holds <slices> · <question> · options: (a) … (b) … · recommend <x>: <why>`. When she answers, in your chat or relayed as `Saje decided (via whats-up): …`, remove the line, log `Saje decided: …`, and act on it: send the answer to each slice it holds (`hc send`), set those slices back to running and their held dependents to ready, add the slices back to the watch file, and restart the watcher if it isn't running. An answer that overrides one of your `Decided:` calls goes to every slice that call reached.
 - A `## Log` section, where each reversible call you make starts with `Decided:`.
 
 Write the feature's own done contract (`done-contract` skill, slug `<feature>`). Its rows cover the whole feature: every slice PR graded PASS at its current head, the end-to-end check that proves the assembled feature works (run at each stack's tip), and every stack verified clean.

@@ -1,6 +1,6 @@
 ---
 name: whats-up
-description: "Check in on a swarm's lead: \"what's up\", \"what does the swarm need from me\". Lists the decisions waiting on Saje with options and the lead's pick, PRs to merge or review, and the calls the lead made since the last check-in, then relays her answers to the lead."
+description: "Check in on a swarm's lead: \"what's up\", \"what does the swarm need from me\". Shows the decisions, merges and reviews waiting on Saje, then relays her answers to the lead."
 argument-hint: "Optional: the swarm's feature slug (a board in ~/.local/state/swarms/). Defaults to this workstream's swarm"
 ---
 
@@ -14,10 +14,10 @@ Saje is checking in on a swarm (`swarm` skill): show her everything waiting on h
 - **You are the lead** when `$HC_TERMINAL_ID` is that address or you wrote this board: answer from your own board, and apply her answers yourself in step 4.
 
 ## 2. Gather, in parallel
-- **Board:** the `## Needs you` lines; Status cells waiting on Saje (`Saje:`, `on hold`, `held` for her); and the `## Log` entries past the count in `~/.local/state/swarms/<feature>.seen` (every entry on a first check-in). From those entries keep the calls the lead made (`Decided:`, "chose") and questions raised to Saje that no later entry answers. Older boards lack `## Needs you`; for them the Status cells and the Log are the whole list.
-- **Questions the lead hasn't picked up:** for each `<target> <status file> <handled>` line of `~/.local/state/swarms/<feature>.watch`, the status-file lines past `<handled>`. Read them as `watch.sh` does: `cat` on the laptop, `hc exec --on <machine> --timeout 30 sh -c 'cat "$1"' _ <file>` for a `<machine>/tN` target. A new `blocked:` line is an item.
-- **Live state:** `hc get <address> --json` for the lead and every watch-file target: `.status` and `.labels["workstreams.glance"]`. For a `blocked` status or a 🅿️ or ❓ glance, the last 15 lines of `hc read <address>`; the dialog or question there is an item.
-- **PRs waiting on her:** each open PR the board's Status cells name: a bare `#N` is `ddoghq/dd-source`, `cloud-inventory#N` is `ddoghq/cloud-inventory`. Look each up with `~/.pi/agent/skills/wtf/scripts/gh-as.sh saje-liese_ddog pr view <N> -R <repo> --json state,reviewDecision,mergeStateStatus,url`. Approved: hers to merge. Human lane and unapproved: hers to review. Unresolved review threads whose last comment isn't hers (the query in `wtf` step 3): hers to answer. Skip merged ones.
+- **Board:** the `## Needs you` lines; Status cells waiting on Saje (`Saje:`, `on hold`, `held` for her); and the whole `## Log`. Questions raised to Saje in the Log that no later entry answers are items, and a later entry that answers one overrides a Status cell that still says it waits. The Log's calls by the lead (`Decided:`, "chose") count only past the entry count in `~/.local/state/swarms/<feature>.seen` (all of them on a first check-in). Older boards lack `## Needs you`; for them the Status cells and the Log are the whole list.
+- **Questions the lead hasn't picked up:** each line of `~/.local/state/swarms/<feature>.watch` is `<target> <status file> <handled> [<condition>]`; read the status-file lines past `<handled>`. Read them as `watch.sh` does: `cat` on the laptop, `hc exec --on <machine> --timeout 30 sh -c 'cat "$1"' _ <file>` for a `<machine>/tN` target. A new `blocked:` line is an item.
+- **Live state:** `hc get <address> --json` for the lead and every watch-file target: `.status.state` and `.labels["workstreams.glance"]` (a working agent often has no glance). For a `blocked` state or a 🅿️ or ❓ glance, the last 15 lines of `hc read <address>`; the dialog or question there is an item.
+- **PRs waiting on her:** each open PR the board's Status cells name. `#N` is in the repo the row works in: `ddoghq/dd-source` unless the row names another (a cloud-inventory row's `#N` is `ddoghq/cloud-inventory`). Look each up with `~/.pi/agent/skills/wtf/scripts/gh-as.sh saje-liese_ddog pr view <N> -R <repo> --json state,reviewDecision,mergeStateStatus,url`. Approved: hers to merge. Unapproved and the row's Lane isn't `auto`: hers to review. Unresolved review threads whose last comment isn't hers (the query in `wtf` step 3): hers to answer. Skip merged ones.
 - **Logins:** `~/.pi/agent/scripts/away-check.sh` when a terminal is unreachable or the Log says the lead parked on a login; its ✗ lines are items.
 
 Done when every source is read, or named in the report as unreadable with the reason.
@@ -26,7 +26,7 @@ Done when every source is read, or named in the report as unreadable with the re
 One entry per decision, even when several sources show it, ordered by how many slices it holds. Say what a board label is the first time you use it ("pr4.2, the move activities").
 
 ```
-**<feature>** · lead <address>: <glance> · <n> running · <n> held · <n> done
+**<feature>** · lead <address>: <glance, or its state> · <n> running · <n> held · <n> done
 
 **Decide**
 1. <the question in one plain line>. Holds <slices>. (a) … (b) …. Lead recommends (a): <why>.
@@ -41,6 +41,7 @@ Leave out a section with nothing in it; with nothing to decide, the header line 
 
 ## 4. Carry her answers
 She answers by number ("1a, 2 wait, 3 b but keep the tftest").
-- **You are the lead:** remove the answered `## Needs you` lines, log each as `Saje decided: …`, and tell the slices it affects with `hc send`.
-- **Otherwise:** send every answer to the lead in one message, `hc send <lead> "Saje decided (via whats-up): 1 <question>: <answer>; 2 …"`, quoting each question so the lead can match it. The board and the slices stay the lead's. Check `hc read <lead> | tail` shows the message arrived.
+- **You are the lead:** apply each answer as `swarm` step 1 describes for `## Needs you`.
+- **Otherwise:** send every answer to the lead in one message, `hc send <lead> "Saje decided (via whats-up): 1 <question>: <answer>; 2 …"`, quoting each question so the lead can match it. The board and the slices stay the lead's. It arrived when `hc send` exits 0 and `hc read <lead> | tail -n 30` shows it.
+- **The lead can't take it** (no lead found, gone, or `blocked` on a dialog, where `hc send` refuses): leave the board and slices alone, and give Saje the message to paste into the lead once she's cleared it, or ask which terminal leads the swarm.
 - Merging and anything that reaches a person stays hers: give her the PR link or the draft, never the action.
