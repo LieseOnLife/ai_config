@@ -23,15 +23,14 @@ For each weekday in the Step 0 range, open `Calendar/Daily Notes/YYYY-MM-DD.md`.
 
 Fetch today's calendar events and create / link meeting notes before generating the standup.
 
-**1. Fetch events** by running the Swift helper:
+**1. Fetch events** with the Google Calendar MCP (`datadog-google-calendar`). Ping it first; if it's unavailable, handle it the way Step 1.5 step 0 describes. Call `list_events` on the primary calendar with `time_min`/`time_max` set to today's local midnight and tomorrow's (RFC 3339 with the America/New_York offset) and `max_results` 100. Keep an event only when:
+- its `status` isn't `cancelled`,
+- your own attendee entry (`saje.liese@datadoghq.com`) has `responseStatus: accepted` (this drops declined, tentative and unanswered invites), and
+- it has at least one other attendee and a start time (this drops personal blocks such as Home, Lunch and Review Day, and all-day events).
 
-```bash
-~/.pi/agent/scripts/today-meetings.swift
-```
+For each event, use `summary` (title), `start`, `organizer.email` and the other attendees' emails.
 
-It returns one line per event in the form `<title>|<start date>|<calendar>|<organizer email>|<attendee emails comma-separated, excluding self>`. The script filters to **only events you've accepted and that are marked Busy** (skipping declined/tentative/no-response, free/tentative-availability, and cancelled events). To change which calendars are queried, edit the `targetNames` list inside that script.
-
-De-dupe events by `title + start time` (Google syncs can produce double entries across calendars).
+De-dupe events by `title + start time`.
 
 **2. Classify each event.** Normalize the title (strip leading emojis, trailing ` (from #channel)`, extra whitespace).
 
@@ -53,7 +52,7 @@ Skip if the file already exists. Use the template at `Extras/Templates/📣 Meet
 - Populate frontmatter fields:
   - `date:` → `YYYY-MM-DD`
   - `meeting:` → `"[[📢 <Parent Title>]]"` for recurring, blank for one-off
-  - `people:` → attendees as `[[👤First Last]]` if the AppleScript can surface them (optional)
+  - `people:` → attendees as `[[👤First Last]]`, from the event's attendee emails (optional)
 
 Do **not** inline the template body in this skill — always read `Extras/Templates/📣 Meeting.md` from the vault so template edits flow through automatically.
 
@@ -74,7 +73,6 @@ De-dupe against any wikilinks already in the callout. Preserve any lines the use
 
 **6. Summarize** at the end of this step: list each meeting handled, whether it was recurring or one-off, and flag any one-offs that look like they might warrant a recurring parent.
 
-**Calendar configuration:** edit the `targetNames` list in the Swift script to control which calendars are queried. Default: `saje.liese@datadoghq.com`, `Calendar`, `Infra Teams`.
 
 ### Step 1.5: Fill In Past Meeting Notes
 
@@ -88,7 +86,7 @@ For every day in the Step 0 date range, fill in that day's meeting notes from th
 **1. Collect the summaries.** Search the whole range plus today, because emails can arrive hours later:
 - **Zoom:** in Gmail (`search_messages`, then `get_message`), `from:no-reply@zoom.us subject:"Meeting assets for" after:<first day, YYYY/MM/DD> before:<tomorrow, YYYY/MM/DD>`. The body is HTML, so strip the tags and keep the "View in Zoom" link (`datadog.zoom.us/launch/hub?type=summary&mid=…`) and each `tasks.zoom.us?…&stepId=…` link next to its next-step text. The sections are *Quick recap*, *Next steps* (grouped by owner) and *Summary* (topic headings), and the attendees are listed at the end.
 - **Google Meet:** in Gmail, `from:gemini-notes@google.com after:<first day, YYYY/MM/DD> before:<tomorrow, YYYY/MM/DD>`. The subjects look like `Notes: “<title>” <Mon D, YYYY>`. Read the full notes from the Drive doc named `<title> - YYYY/MM/DD HH:MM TZ - Notes by Gemini`. Find it with `search_files` (`name contains 'Notes by Gemini' and mimeType = 'application/vnd.google-apps.document' and modifiedTime > '<first day, YYYY-MM-DD>T00:00:00'`). Drive needs hyphenated dates, and meetings someone else organized also leave an unreadable shortcut with the same name. Read the doc with `get_doc_as_markdown`.
-- List each day's calendar events so you can tie a summary to its meeting by title and start time. `today-meetings.swift` only covers today, so for past days use the Google Calendar MCP (`list_events` with `time_min`/`time_max` for that day). Zoom subjects use the raw calendar title (e.g. `⛵Mentoring-the-Ship`, `Cloud Accounts: Ops Review/Oncall Handoff`), not the note name.
+- List each day's calendar events so you can tie a summary to its meeting by title and start time. Use the same Google Calendar MCP call as Step 1 (`list_events` with `time_min`/`time_max` for that day). Zoom subjects use the raw calendar title (e.g. `⛵Mentoring-the-Ship`, `Cloud Accounts: Ops Review/Oncall Handoff`), not the note name.
 
 **2. Find the note.** Glob `Calendar/Meetings/📣 YYYY-MM-DD - *` for the meeting's date. Match on title words, recurring parent and attendees, not the exact filename Step 1 created, because Saje often renames notes (e.g. drops ` with <Person>`). For generic titles, confirm by attendees, as in Step 1. If the meeting has no note (accepted late, or not created that morning), create it under Step 1's rules **using the meeting's date, not today's**. For a recurring parent, insert its `# [[YYYY-MM-DD]]` section in reverse-date order, below any newer dates. Add it to that day's `>[!meetings]` callout if that daily note exists. Use the daily-note fallback only when a summary can't be matched to a calendar event, or matches more than one: append it to that day's daily note under `## 🤖AI notes - <meeting title>`.
 
