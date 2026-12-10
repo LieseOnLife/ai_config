@@ -1,6 +1,7 @@
 {
   "id": "root",
   "terminal_menu": "workstreams-menu",
+  "link_handlers": ["agent-link"],
   "cloned_from": {
     "name": "main",
     "version": "0.1.19"

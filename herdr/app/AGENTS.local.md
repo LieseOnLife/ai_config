@@ -8,6 +8,7 @@
 - **Mods we added:**
   - `workstreams`: from `LieseOnLife/herdr-workstreams` (`~/repos/herdr-workstreams`, installed by its `install.sh`). Change it in that repo through a PR (its `main` takes no direct pushes), never in this folder.
   - `github`: upstream `mrolafsson/herdr-github` `app/mods/github`, pinned by commit + archive sha256 in ai_config `herdr/plugins.env`. Update by bumping the pin there.
+  - `agent-link`: from `LieseOnLife/herdr-agent-link`; Cmd-click `herdr://agent/<terminal>` to show that agent. The ai_config installer pins and installs it.
 - **Rule for new plugins/mods:** each gets its own repo under the `LieseOnLife` account, not ai_config. After the first push, changes go through PRs.
 
 ## Conventions
