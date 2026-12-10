@@ -1,6 +1,9 @@
 # Overlay for swarm slice agents only: the swarm lead starts each slice with
-# `omp --config ~/.omp/agent/swarm-slice.yml`. Every request re-reads the whole context,
-# so compacting at 120k keeps a long-running slice's average context near 75k instead of
-# growing toward the 1M model's 690k default. Interactive sessions never load this file.
+# `omp --config ~/.omp/agent/swarm-slice.yml`. Interactive sessions never load this file.
+# Every request re-reads the whole context, so it stays small two ways: compaction at 120k,
+# and notes-backed context windows, where the agent keeps its own notebook (`context_notes`),
+# rolls over with `new_context` instead of a summarizer pass, and searches its raw history
+# at `history://current/full`.
 compaction:
   thresholdTokens: 120000
+  experimentalContextManagement: true
