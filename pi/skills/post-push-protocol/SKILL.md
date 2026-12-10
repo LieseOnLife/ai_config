@@ -31,7 +31,7 @@ A `git push` is not "done". Run every step automatically, every time. Don't decl
 4. **Address PR comments** when the script reports new ones, or Agentic Review or a person has commented (the `/review-pr-comments` process, unprompted):
    - *Bots* (codex, sonarcloud, codecov, github-actions, `*[bot]`): respond **definitively** — fix + reply, or reply why it's not applicable. Never leave an open question.
    - *Humans*: never post as Saje. Put the link, summary, recommendation, and a draft reply under **Needs you**, then keep working; she approves or posts when she's back.
-   - *Reply format*: reply body in a `>` blockquote, then one attribution line saying who wrote it: 🤖 agent-written and not reviewed, 🤖✅ agent-drafted and approved by Saje, 👩‍💻 Saje's own words. Templates are in `/review-pr-comments`.
+   - *Reply format*: robot format, the whole reply in a `>` blockquote whose first line is a 🤖 header naming the model and whether Saje saw it (🤖 not reviewed, 🤖✅ approved by her). Saje's own words go unquoted. Templates are in `/review-pr-comments`.
 
 5. **Auto-approval check** (`ddoghq/dd-source`, `dd-go`, `ddtool` PRs, once every check except `devflow/mergegate` passes and step 4's comments are resolved): run `~/.pi/agent/scripts/autoapprove-check.sh <PR URL>`. It asks Change Policy (the auto-approval pilot's decision service) for a verdict and labels each failing check.
    - *Exit 0*: eligible; the approval arrives through the PR's auto-approval widget. Saje merges.
