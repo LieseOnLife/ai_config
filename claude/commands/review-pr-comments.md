@@ -64,26 +64,25 @@ When evaluating a bot suggestion:
 All replies must:
 1. Be definitive (no "should we...?" or "what do you think?")
 2. State the decision clearly
-3. Put the whole reply body in a `>` blockquote: prefix every line, and use a bare `>` for blank lines
-4. End with one attribution line, **outside** the blockquote, saying honestly who wrote it:
+3. Go out in robot format: the whole reply in a `>` blockquote, every line prefixed (a bare `>` for blank lines), and the first line a 🤖 header saying honestly who wrote it:
 
-| Who wrote it | Footer |
+| Who wrote it | Header (first line) |
 |---|---|
-| Claude, not reviewed by Saje (bot replies, autonomous follow-ups) | `🤖 *Written by Claude · not reviewed by @<saje>*` |
-| Claude draft that Saje approved in-session (human-comment replies) | `🤖✅ *Drafted by Claude · approved by @<saje>*` |
-| Saje's own words, posted verbatim | `👩‍💻 *Written by @<saje>*` |
+| Claude, not reviewed by Saje (bot replies, autonomous follow-ups) | `> 🤖 **AI-authored** · Claude · not reviewed by @<saje>` |
+| Claude draft that Saje approved in-session (human-comment replies) | `> 🤖✅ **AI-authored** · Claude · approved by @<saje>` |
 
+- Saje's own words, posted verbatim, go unquoted and without a header.
 - `@<saje>` is Saje's account on that repo: `saje-liese_ddog` on `ddoghq`/`DataDog` repos, `LieseOnLife` on personal ones.
 - A subagent writes "a Claude subagent".
 - Use 🤖✅ only when Saje approved that reply or its draft. A follow-up or correction she didn't see is 🤖.
 
 **Template:**
 ```
+> 🤖 **AI-authored** · Claude · not reviewed by @<saje>
+>
 > [Decision statement]
 >
 > [Rationale if needed]
-
-🤖 *Written by Claude · not reviewed by @<saje>*
 ```
 
 ## Output Format
@@ -102,9 +101,9 @@ All replies must:
 **Rationale:** [why this recommendation]
 
 **Draft response:**
+> 🤖✅ **AI-authored** · Claude · approved by @<saje>
+>
 > [suggested reply text]
-
-🤖✅ *Drafted by Claude · approved by @<saje>*
 
 → Approve this response? [Y/n/edit]
 ---
@@ -133,30 +132,30 @@ Automated reviewers (respond definitively):
 
 **Fixed:**
 ```
+> 🤖 **AI-authored** · Claude · not reviewed by @<saje>
+>
 > Fixed in commit abc123.
-
-🤖 *Written by Claude · not reviewed by @<saje>*
 ```
 
 **Deferred (Claude decided):**
 ```
+> 🤖 **AI-authored** · Claude · not reviewed by @<saje>
+>
 > Acknowledged. This role doesn't exist yet in the customer-access org since we're bootstrapping.
 > It will be added in Phase 3 when state management infrastructure is set up.
-
-🤖 *Written by Claude · not reviewed by @<saje>*
 ```
 
 **Deferred (Saje decided):**
 ```
+> 🤖✅ **AI-authored** · Claude · approved by @<saje>
+>
 > Acknowledged. Deferring to Phase 3 per project scope.
-
-🤖✅ *Drafted by Claude · approved by @<saje>*
 ```
 
 **Not applicable:**
 ```
+> 🤖 **AI-authored** · Claude · not reviewed by @<saje>
+>
 > This doesn't apply here. The customer-access org uses a different state backend
 > pattern than ddog: the emissary role has direct S3 access.
-
-🤖 *Written by Claude · not reviewed by @<saje>*
 ```

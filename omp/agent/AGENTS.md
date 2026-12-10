@@ -98,8 +98,8 @@ git worktree add ../${REPO}-worktrees/feature-name saje/feature-name       # exi
 ## Slack
 - **Never send Slack messages on Saje's behalf; only create drafts** (`slack_send_message_draft`). This holds even when she says "post" or "repost". The one exception is a message to Saje herself (her own DM, user `U01D2L9K04T`), such as a notification. Reactions, scheduled messages, and canvas or list writes also need her explicit go-ahead each time.
 - **No markdown tables in Slack messages or drafts.** Slack does not render them — they appear as raw pipes and dashes. Use bullets and bold instead.
-- Use Slack's mrkdwn for links: `<url|display text>`, bold: `*text*`, code: `` `code` ``.
-- **Informational drafts go out in robot format:** the whole body in a `>` blockquote under a `🤖 *AI-authored*` header. PR-review requests stay in Saje's own voice. Format and examples: the `ai-authored-pr-replies` skill.
+- The Slack MCP tools take standard markdown and convert it: bold `**text**` (a single `*text*` comes out italic), links `[text](url)` or `<url|text>`, code `` `code` ``.
+- **Informational drafts go out in robot format:** the whole body in a `>` blockquote under a `🤖 **AI-authored**` header. PR-review requests stay in Saje's own voice. Format and examples: the `ai-authored-pr-replies` skill.
 
 ## Stacked PRs
 When scoping or planning any project/feature, break the work into small stacked PRs by default:

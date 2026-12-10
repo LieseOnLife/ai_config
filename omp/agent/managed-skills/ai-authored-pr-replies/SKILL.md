@@ -3,7 +3,7 @@ name: ai-authored-pr-replies
 description: "Informational Slack drafts, PR comments, and review or thread replies an agent writes for Saje: whole body in a blockquote under a 🤖 AI-authored header. PR-review requests stay in her own voice."
 x-omp-provenance:
   generator: manage_skill
-  updated: 2026-12-10T21:55:39.139Z
+  updated: 2026-12-10T22:17:08.435Z
   sessions:
     - 01a261e7-964c-771f-8601-9c40fd6ce1c6
   projects:
@@ -20,17 +20,18 @@ Saje keeps her words and agent-written words visually apart. Readers take text o
 - **Both in one draft:** the review ask in her voice first, then the informational part in robot format below it.
 
 ## Robot format
-- The first line is the 🤖 header: `> 🤖 *AI-authored*` in Slack, `> 🤖 **AI-authored**` on GitHub.
+- The first line is the 🤖 header.
+  - Slack: `> 🤖 **AI-authored**`.
+  - GitHub: the header also names the model and says whether Saje saw the reply: `> 🤖 **AI-authored** · <model> · not reviewed by @<saje>`, or `> 🤖✅ **AI-authored** · <model> · approved by @<saje>` only when she approved that reply or its draft. `@<saje>` is `saje-liese_ddog` on `ddoghq`/`DataDog` repos and `LieseOnLife` on personal ones. `/review-pr-comments` has the full set of reply templates.
 - Every line starts with `>`, including blank lines, list items, tables, and code fences. The whole body sits inside the quote, header and all.
-- Saje's own words go outside the quote, above or below it.
-- This header-first layout replaces the trailing attribution line (🤖 / 🤖✅ / 👩‍💻) in `post-push-protocol` and the reply and draft-response templates in `review-pr-comments`.
+- Saje's own words go outside the quote, above or below it, with no header.
 
 ### Slack draft
-Slack syntax follows the `## Slack` section of AGENTS.md: `*bold*`, `<url|text>` links, bullets in place of tables.
+The Slack MCP tools take standard markdown (the `## Slack` section of AGENTS.md): `**bold**`, `[text](url)` links, bullets in place of tables.
 ```
-> 🤖 *AI-authored*
+> 🤖 **AI-authored**
 >
-> *Status:* the change is up for review in <https://github.com/org/repo/pull/123|repo#123>.
+> **Status:** the change is up for review in [repo#123](https://github.com/org/repo/pull/123).
 >
 > - `project-a`: closed, recoverable for 30 days
 > - `project-b`: closed
@@ -40,7 +41,7 @@ Slack syntax follows the `## Slack` section of AGENTS.md: `*bold*`, `<url|text>`
 
 ### GitHub comment or reply
 ```markdown
-> 🤖 **AI-authored**
+> 🤖 **AI-authored** · Claude Opus · not reviewed by @saje-liese_ddog
 >
 > @reviewer-login Short answer first.
 >
@@ -54,7 +55,7 @@ Slack syntax follows the `## Slack` section of AGENTS.md: `*bold*`, `<url|text>`
 
 ### Review request (Saje's voice)
 ```
-Could someone review <https://github.com/org/repo/pull/123|repo#123>? Small Terraform change, closes two unused projects 🙏
+Could someone review [repo#123](https://github.com/org/repo/pull/123)? Small Terraform change, closes two unused projects 🙏
 ```
 
 ## PR descriptions
