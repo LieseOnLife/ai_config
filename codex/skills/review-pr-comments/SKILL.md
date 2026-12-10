@@ -69,19 +69,24 @@ When evaluating a bot suggestion:
 All replies must:
 1. Be definitive (no "should we...?" or "what do you think?")
 2. State the decision clearly
-3. Credit who made the decision
-4. Sign as Codex
+3. Go out in robot format: the whole reply in a `>` blockquote, every line prefixed (a bare `>` for blank lines), and the first line a 🤖 header saying honestly who wrote it:
+
+| Who wrote it | Header (first line) |
+|---|---|
+| Codex, not reviewed by Saje (bot replies, autonomous follow-ups) | `> 🤖 **AI-authored** · Codex · not reviewed by @<saje>` |
+| Codex draft that Saje approved in-session (human-comment replies) | `> 🤖✅ **AI-authored** · Codex · approved by @<saje>` |
+
+- Saje's own words, posted verbatim, go unquoted and without a header.
+- `@<saje>` is Saje's account on that repo: `saje-liese_ddog` on `ddoghq`/`DataDog` repos, `LieseOnLife` on personal ones.
+- Use 🤖✅ only when Saje approved that reply or its draft. A follow-up or correction she didn't see is 🤖.
 
 **Template:**
 ```
-[Decision statement]
-
-[Rationale if needed]
-
-**Decision by:** [Codex / User @username via Codex]
-
----
-*Comment by Codex*
+> 🤖 **AI-authored** · Codex · not reviewed by @<saje>
+>
+> [Decision statement]
+>
+> [Rationale if needed]
 ```
 
 ## Output Format
@@ -100,6 +105,8 @@ All replies must:
 **Rationale:** [why this recommendation]
 
 **Draft response:**
+> 🤖✅ **AI-authored** · Codex · approved by @<saje>
+>
 > [suggested reply text]
 
 → Approve this response? [Y/n/edit]
@@ -129,42 +136,30 @@ Automated reviewers (respond definitively):
 
 **Fixed:**
 ```
-Fixed in commit abc123.
-
-**Decision by:** Codex
-
----
-*Comment by Codex*
+> 🤖 **AI-authored** · Codex · not reviewed by @<saje>
+>
+> Fixed in commit abc123.
 ```
 
 **Deferred (Codex decided):**
 ```
-Acknowledged. This role doesn't exist yet in customer-access org since we're bootstrapping.
-Will be added in Phase 3 when state management infrastructure is set up.
-
-**Decision by:** Codex (deferred to future phase - role prerequisite missing)
-
----
-*Comment by Codex*
+> 🤖 **AI-authored** · Codex · not reviewed by @<saje>
+>
+> Acknowledged. This role doesn't exist yet in the customer-access org since we're bootstrapping.
+> It will be added in Phase 3 when state management infrastructure is set up.
 ```
 
-**Deferred (User decided):**
+**Deferred (Saje decided):**
 ```
-Acknowledged. Deferring to Phase 3 per project scope.
-
-**Decision by:** User @saje.liese via Codex
-
----
-*Comment by Codex*
+> 🤖✅ **AI-authored** · Codex · approved by @<saje>
+>
+> Acknowledged. Deferring to Phase 3 per project scope.
 ```
 
 **Not applicable:**
 ```
-This doesn't apply here. The customer-access org uses a different state backend
-pattern than ddog - the emissary role has direct S3 access.
-
-**Decision by:** Codex (context difference from referenced config)
-
----
-*Comment by Codex*
+> 🤖 **AI-authored** · Codex · not reviewed by @<saje>
+>
+> This doesn't apply here. The customer-access org uses a different state backend
+> pattern than ddog: the emissary role has direct S3 access.
 ```
