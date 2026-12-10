@@ -24,7 +24,7 @@ The detailed Claude-to-Codex mapping and deliberate omissions are documented in 
 - Per-repo context notes (`pi/<repo>.md`, e.g. `cloud-inventory.md`, `dd-source.md`) that `AGENTS.md` tells the agent to load
 - Provider, model, thinking, and package defaults in `pi/settings.json`
 - MCP server config (Atlassian, Datadog, Slack, Google Workspace) in `pi/mcp.json`
-- Five lifecycle extensions ported from Claude hooks (worktree guard, PR size guard, terraform OTEL fix, auto-format-on-edit, post-push protocol), plus the `/snippets` prompt-snippets extension, in `pi/extensions/`
+- Five lifecycle extensions ported from Claude hooks (worktree guard, PR size guard, terraform OTEL fix, auto-format-on-edit, post-push protocol), the `/snippets` prompt-snippets extension, and `research-web-unattended` (turns off research-web's "long query?" and "high-context search?" questions, which wait forever on unattended runs), in `pi/extensions/`
 - Subagent definitions (`advisor`, `bzl`, `coder`, `direction-reviewer`, `slack-scribe`) in `pi/agents/`
 - Slash-command prompt templates in `pi/prompts/`
 - Helper scripts (worktree context, morning routine, CI checks, the `away-check.sh` login check, `vault-ws-sync.sh` vault copy for Datadog Workspaces, the `agent-supervisor.sh` restart-and-nudge job, `herdr-copy-sync.sh`, which opens a PR in the internal copy of herdr-workstreams after each merge, Obsidian tooling) in `pi/scripts/`
@@ -51,7 +51,7 @@ Not backed up: Herdr's shipped layouts and mods (rewritten on every start), its 
 - Global instructions in `omp/agent/AGENTS.md`
 - Model roles, subagent model overrides, skill directories, extension paths, and UI defaults in `omp/agent/config.yml`
 - MCP server config (Atlassian, Datadog, Gmail, Google Calendar/Workspace, Slack) in `omp/agent/mcp.json`
-- Lifecycle extensions (worktree guard, PR size guard, post-push protocol, auto-format, terraform OTEL fix, prompt snippets, pi model/Baseten shims) in `omp/agent/extensions/` and shared helpers in `omp/agent/lib/`
+- Lifecycle extensions (worktree guard, PR size guard, post-push protocol, auto-format, terraform OTEL fix, prompt snippets, research-web unattended, pi model/Baseten shims) in `omp/agent/extensions/` and shared helpers in `omp/agent/lib/`
 - Prompt templates in `omp/agent/prompts/`, subagent definitions (`advisor`, `bzl`, `coder`, `direction-reviewer`, `reviewer-opus`, `slack-scribe`) in `omp/agent/agents/`, domain rules in `omp/agent/rules/`, and auto-learned skills in `omp/agent/managed-skills/`
 - Plugin and marketplace metadata (`omp/marketplaces.json`, `omp/plugins/*.json`), but not plugin contents
 
