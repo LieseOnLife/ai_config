@@ -3,7 +3,7 @@ name: ai-authored-pr-replies
 description: "Informational Slack drafts, PR comments, and review or thread replies an agent writes for Saje: whole body in a blockquote under a 🤖 AI-authored header. PR-review requests stay in her own voice."
 x-omp-provenance:
   generator: manage_skill
-  updated: 2026-12-10T21:45:38.785Z
+  updated: 2026-12-10T21:55:39.139Z
   sessions:
     - 01a261e7-964c-771f-8601-9c40fd6ce1c6
   projects:
@@ -23,7 +23,7 @@ Saje keeps her words and agent-written words visually apart. Readers take text o
 - The first line is the 🤖 header: `> 🤖 *AI-authored*` in Slack, `> 🤖 **AI-authored**` on GitHub.
 - Every line starts with `>`, including blank lines, list items, tables, and code fences. The whole body sits inside the quote, header and all.
 - Saje's own words go outside the quote, above or below it.
-- This header-first layout replaces the trailing attribution line (🤖 / 🤖✅ / 👩‍💻) that `post-push-protocol` describes for PR replies.
+- This header-first layout replaces the trailing attribution line (🤖 / 🤖✅ / 👩‍💻) in `post-push-protocol` and the reply and draft-response templates in `review-pr-comments`.
 
 ### Slack draft
 Slack syntax follows the `## Slack` section of AGENTS.md: `*bold*`, `<url|text>` links, bullets in place of tables.
