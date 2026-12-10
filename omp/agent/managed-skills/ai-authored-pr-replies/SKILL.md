@@ -1,6 +1,6 @@
 ---
 name: ai-authored-pr-replies
-description: "Format for any informational text an agent writes for Saje to send or post: Slack drafts, PR comments, review and thread replies. Whole body in a blockquote under a 🤖 AI-authored header; PR-review requests stay in her own voice."
+description: "Informational Slack drafts, PR comments, and review or thread replies an agent writes for Saje: whole body in a blockquote under a 🤖 AI-authored header. PR-review requests stay in her own voice."
 x-omp-provenance:
   generator: manage_skill
   updated: 2026-12-10T21:45:38.785Z
@@ -23,6 +23,7 @@ Saje keeps her words and agent-written words visually apart. Readers take text o
 - The first line is the 🤖 header: `> 🤖 *AI-authored*` in Slack, `> 🤖 **AI-authored**` on GitHub.
 - Every line starts with `>`, including blank lines, list items, tables, and code fences. The whole body sits inside the quote, header and all.
 - Saje's own words go outside the quote, above or below it.
+- This header-first layout replaces the trailing attribution line (🤖 / 🤖✅ / 👩‍💻) that `post-push-protocol` describes for PR replies.
 
 ### Slack draft
 Slack syntax follows the `## Slack` section of AGENTS.md: `*bold*`, `<url|text>` links, bullets in place of tables.
@@ -57,7 +58,7 @@ Could someone review <https://github.com/org/repo/pull/123|repo#123>? Small Terr
 ```
 
 ## PR descriptions
-PR descriptions follow the `create-pr` template and are not quoted unless Saje asks.
+PR descriptions follow the `create-pr` template, whose 🤖 footer already marks them AI-written; they are not quoted unless Saje asks.
 
 ## Checking
 Every line of a robot-format body starts with `>`. Both checks print `unquoted lines: 0` when it does.
@@ -68,5 +69,5 @@ printf '%s\n' "$draft" | awk '$0 !~ /^>/ {bad++} END {print "unquoted lines:", b
 ```
 Posted PR comment (for inline review comments, use `pulls/comments/<id>`):
 ```bash
-gh api repos/<owner>/<repo>/issues/comments/<id> -q .body | awk '$0 !~ /^>/ {bad++} END {print "unquoted lines:", bad+0}'
+gh api "repos/<owner>/<repo>/issues/comments/<id>" -q .body | awk '$0 !~ /^>/ {bad++} END {print "unquoted lines:", bad+0}'
 ```
