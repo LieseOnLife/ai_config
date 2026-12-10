@@ -2,6 +2,8 @@
 # pr-ci-wait.sh <PR URL> [--sha <head sha>] [--timeout <seconds>] [--interval <seconds>]
 # Waits, without an LLM, until every check on the PR has finished, ignoring devflow/mergegate
 # (it waits on an approval, not on CI). Run it as one async bash job after each push.
+# Run it from a checkout of the PR's repo: on workspaces the dogbrew gh shim picks the GitHub
+# account from the current directory's remote, and elsewhere ddoghq calls return 401.
 # Prints each failed check with its link, then the PR comments posted since the head commit.
 # Exit 0: all passed or skipped. 1: a check failed or was cancelled. 3: no checks reported
 # (repos without CI, like ai_config). 124: timed out with checks still pending; run it again.
