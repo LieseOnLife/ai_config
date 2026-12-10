@@ -4,7 +4,7 @@
 #
 # Herdr app (~/.config/herdr-app): overwrites settings.json, keys.json, AGENTS.local.md and
 # the layouts backed up in herdr/app/layouts, then installs the mods and themes pinned in
-# herdr/plugins.env (GitHub popup, agent-link, herdr-workstreams sidebar, herdr-themes).
+# herdr/plugins.env (upstream GitHub popup, herdr-workstreams sidebar, herdr-themes).
 # Herdr TUI (~/.config/herdr): overwrites config.toml.
 # Herdr's shipped layouts/mods, its state files, and the TUI's plugins/sessions are left alone.
 
@@ -85,26 +85,6 @@ else
     # Herdr writes its type files into every mod folder; keep them.
     rsync -rt --no-links --delete --exclude=/gpui-kit.d.ts --exclude=/herdr.d.ts --exclude=/jsconfig.json \
         "$src/" "$APP_DIR/mods/github/"
-fi
-
-# Private agent-link mod, pinned and checked like the GitHub popup.
-echo "Installing mods/agent-link from $HERDR_AGENT_LINK_REPO ($HERDR_AGENT_LINK_COMMIT)"
-if [[ -n "$DRY_RUN" ]]; then
-    echo "Would download $HERDR_AGENT_LINK_REPO@$HERDR_AGENT_LINK_COMMIT and check sha256 $HERDR_AGENT_LINK_SHA256"
-else
-    GH_TOKEN="$(gh auth token --user LieseOnLife)" gh api "repos/$HERDR_AGENT_LINK_REPO/tarball/$HERDR_AGENT_LINK_COMMIT" > "$tmp/agent-link.tar.gz"
-    if ! echo "$HERDR_AGENT_LINK_SHA256  $tmp/agent-link.tar.gz" | shasum -a 256 -c --status; then
-        echo "Error: agent-link archive does not match HERDR_AGENT_LINK_SHA256 in herdr/plugins.env" >&2
-        exit 1
-    fi
-    mkdir "$tmp/agent-link"
-    tar -xzf "$tmp/agent-link.tar.gz" --strip-components=1 -C "$tmp/agent-link"
-    if [[ -L "$APP_DIR/mods/agent-link" ]]; then
-        echo "Error: $APP_DIR/mods/agent-link is a symlink; remove it and re-run" >&2
-        exit 1
-    fi
-    rsync -rt --no-links --delete --exclude=/gpui-kit.d.ts --exclude=/herdr.d.ts --exclude=/jsconfig.json \
-        "$tmp/agent-link/" "$APP_DIR/mods/agent-link/"
 fi
 
 # Workstreams sidebar: its own repo owns the mod and how it's linked.
