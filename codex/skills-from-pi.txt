@@ -16,4 +16,5 @@ snippet
 done-contract
 split-agent
 swarm
+code-janitor
 stacked-prs
