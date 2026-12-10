@@ -6,9 +6,9 @@
 - **Config backup:** `LieseOnLife/ai_config` → `herdr/app/` (`settings.json`, `keys.json`, `AGENTS.local.md`, `layouts/workstreams.json`) and `herdr/tui/config.toml`. After changing any of those here, run `~/repos/ai_config/scripts/sync-herdr.sh` from an ai_config worktree and open a PR (skill `ai-config-pr`).
 - **Layout:** `workstreams` (a clone of `main`; the sidebar is the `workstreams` mod instead of `spaces` + `agents`). It's hers, so edit it directly.
 - **Mods we added:**
-  - `workstreams`: from `LieseOnLife/herdr-workstreams` (`~/repos/herdr-workstreams`, installed by its `install.sh`). Change it in that repo through a PR (its `main` takes no direct pushes), never in this folder.
+  - `workstreams` and `agent-link`: from `LieseOnLife/herdr-workstreams` (`~/repos/herdr-workstreams`, installed by its `install.sh`). Change them in that repo through a PR (its `main` takes no direct pushes), never in this folder.
   - `github`: upstream `mrolafsson/herdr-github` `app/mods/github`, pinned by commit + archive sha256 in ai_config `herdr/plugins.env`. Update by bumping the pin there.
-- **Rule for new plugins/mods:** each gets its own repo under the `LieseOnLife` account, not ai_config. After the first push, changes go through PRs.
+- **Rule for new plugins/mods:** each gets its own repo under `LieseOnLife`, but ask Saje before creating any new repo; small Herdr mods go in `herdr-workstreams`. After the first push, changes go through PRs.
 
 ## Conventions
 - Saje uses the mouse. Anything she'll do daily must be a visible, clickable control; key bindings are extras only.
