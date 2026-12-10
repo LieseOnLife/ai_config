@@ -78,10 +78,11 @@ while :; do
   checks=$(jq -c '[.[] | select(.name != "devflow/mergegate")]' <<<"$raw")
   total=$(jq length <<<"$checks")
 
-  # "No checks" only when the PR has none at all, for 5 minutes after its head is current.
+  # "No checks" only when the PR has none at all, for 5 minutes after its head is current
+  # (or until the deadline, when --timeout is shorter than that).
   if [[ $(jq length <<<"$raw") == 0 ]]; then
     no_checks_since=${no_checks_since:-$SECONDS}
-    if ((SECONDS - no_checks_since >= no_checks_grace)); then
+    if ((SECONDS - no_checks_since >= no_checks_grace || SECONDS >= deadline)); then
       echo "no checks reported for $url"; comment_summary "$head"; exit 3
     fi
   else
