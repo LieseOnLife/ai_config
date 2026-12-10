@@ -4,7 +4,7 @@
 #
 # Herdr app (~/.config/herdr-app): overwrites settings.json, keys.json, AGENTS.local.md and
 # the layouts backed up in herdr/app/layouts, then installs the mods and themes pinned in
-# herdr/plugins.env (upstream GitHub popup, herdr-workstreams sidebar, herdr-themes).
+# herdr/plugins.env (GitHub popup, agent-link, herdr-workstreams sidebar, herdr-themes).
 # Herdr TUI (~/.config/herdr): overwrites config.toml.
 # Herdr's shipped layouts/mods, its state files, and the TUI's plugins/sessions are left alone.
 

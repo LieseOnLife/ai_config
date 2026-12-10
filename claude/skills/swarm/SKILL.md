@@ -96,7 +96,7 @@ It prints one event and exits:
 - **`unreachable <target>`:** check `hc machine ls` and SSH (`hc exec --on <machine> --timeout 30 true`); a missing terminal on a reachable machine is `gone`. Otherwise mark its running slices `unreachable`, hold their dependents, remove them from the watch file while keeping their handled counts, and exclude the workspace from handoffs. Recover it below, including when handoff detects the failure.
 - **`blocked <target>: …`:** it waits on a dialog or shows 🅿️ without a status line. Read its screen and answer, or park it.
 
-For every slice blocked on a question only Saje can answer, end its **Needs you** report line with `herdr://agent/<target>` (the laptop or machine-qualified target from the board). If she asks to be taken to an agent, run `herdr-app do agent.focus '{"terminal":"<target>"}'`.
+For every slice blocked on a question only Saje can answer, end its **Needs you** report line with a Markdown link: `[<slice> (<target>)](herdr://agent/<target>)`, using the laptop or machine-qualified target from the board. If she asks to be taken to an agent, run `herdr-app do agent.focus '{"terminal":"<target>"}'`.
 
 After each event, set that slice's handled lines to `<n>` (or its condition to `gone` or `blocked`; back to `-` once it moves on), remove done or parked slices, and restart the watcher while any slice is running.
 
