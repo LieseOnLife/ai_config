@@ -41,7 +41,7 @@ Workspaces: ws, ws2, ws3
 The board names its lead and its ledger, so the `whats-up` skill can show Saje from any tab what waits on her:
 
 - The `Cap` in the header is configurable per board. Set `Workspaces` to Saje's assigned machines when she names them; otherwise use `ws, ws2, ws3`. Use only those listed throughout the swarm.
-- **Decisions go in the project's decision ledger** (`decision-ledger` skill), and for this swarm you are its only writer. Each call you make gets a `routine` line, or a `flag` line when AGENTS.md **Decisions** makes it a flag, with your own `whoami` as who. Each open question only Saje can answer gets a `flag` line with the asking slice's `whoami`: `❓ <question> · holds <slices> · (a) … (b) … · recommend <x>: <why>`. Each decision Saje or someone else makes along the way gets a `person`, `scope-up` or `scope-down` line, with where it was made. When she answers a flag (in your chat, relayed as `Saje decided (via whats-up): …`, or by changing `[f]` to `[w]` in the note), resolve it (`decision-ledger` step 3) and act on it. Resume live parked agents with `hc send` and the watch file; put confirmed-ended slices back to `ready`. Their held dependents return to `waiting`. An answer that changes one of your calls goes to every slice that call reached.
+- **Decisions go in the project's decision ledger** (`decision-ledger` skill), and for this swarm you are its only writer. Each call you make gets a `routine` line, or a `flag` line when AGENTS.md **Decisions** makes it a flag, with your own `whoami` as who. Each open question only Saje can answer gets a `flag` line with the asking slice's `whoami`: `❓ <question> · holds <slices> · (a) … (b) … · recommend <x>: <why>`. Each decision Saje or someone else makes along the way gets a `person`, `scope-up` or `scope-down` line, with where it was made. She answers flags in the note itself (`decision-ledger` step 3), which your ledger watcher (step 3) reports. An answer in your chat or relayed as `Saje decided (via whats-up): …` you record under its flag with `ledger.sh answer`. Act on each answer, then mark it `handled`: a slice's answer goes to the slice with `hc send` while it's live, and you carry it out yourself when it has ended. Resume live parked agents with `hc send` and the watch file; put confirmed-ended slices back to `ready`. Their held dependents return to `waiting`. An answer that changes one of your calls goes to every slice that call reached.
 - A `## Needs you` section for what blocks slices but isn't a decision (a broken login or signing, a capacity park), as `- <ISO time> · holds <slices> · <what> · fix: <the fix>`.
 - A `## Log` section for events: handoffs, outages, restacks.
 
@@ -83,13 +83,16 @@ When the tab opens, write its chosen machine and target in the board, mark it ru
 Done when every ready slice has started, is waiting on the bounded capacity watcher, or is parked. Go to step 3 while slices run or recovery is in progress.
 
 ## 3. Wait without polling
-The watch file `~/.local/state/swarms/<feature>.watch` has one line per running slice: `<target> <status file> <lines handled> [<condition handled>]`, with the status file's absolute path on its machine (`/home/bits/.local/state/split/<slug>.status.md` on a workspace). Run the watcher as one async job with a long timeout, and end your turn; its exit starts your next one.
+The watch file `~/.local/state/swarms/<feature>.watch` has one line per running slice: `<target> <status file> <lines handled> [<condition handled>]`, with the status file's absolute path on its machine (`/home/bits/.local/state/split/<slug>.status.md` on a workspace). Run the watcher as one async job with a long timeout, and end your turn; its exit starts your next one. While the ledger has an open flag, also run its watcher as a second async job; whichever exits first starts your next turn, and you restart the one that exited.
 
 ```sh
 ~/.pi/agent/skills/swarm/scripts/watch.sh ~/.local/state/swarms/<feature>.watch 60
+~/.pi/agent/skills/decision-ledger/scripts/ledger.sh wait "<the board's Ledger: path>"
 ```
 
-It prints one event and exits:
+The ledger watcher prints the flags Saje answered in the note (`<id> [w|c] <line>`, her answer indented under it): handle them as step 1 says.
+
+`watch.sh` prints one event and exits:
 
 - **`new <target> lines=<n>: …`** with a `blocked:` line: answer an interface or scope question from the board with `hc send <target> "<answer>"`, and give the answer a `routine` ledger line. If the answer changes an interface, update the board and tell every slice that relies on it. A question only Saje can answer: the slice parks, its dependents are held, and the question goes in the ledger as a `flag` line (class ❓) and under **Needs you** in your report.
 - **`new … decided: …`:** file it as a `flag` ledger line, with the slice's who and `--at` the line's time. The slice keeps working; answer it only when the call breaks the board's interfaces.
