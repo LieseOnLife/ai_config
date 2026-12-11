@@ -62,9 +62,9 @@ resolve() {
 # file for this ledger; the kernel drops the lock when the process ends, so a killed writer
 # can't leave it stuck. Each write goes to a temp file renamed over the ledger.
 write() {
-  local locks="${TMPDIR:-/tmp}/decision-ledger-locks"
+  local locks="${TMPDIR:-/tmp}/decision-ledger-flocks"
   mkdir -p "$locks" "$(dirname "$LEDGER")"
-  LOCKFILE="$locks/$(printf '%s' "$LEDGER" | cksum | cut -d' ' -f1)" LEDGER="$LEDGER" \
+  LOCKFILE="$locks/$(printf '%s' "$LEDGER" | cksum | cut -d' ' -f1).lock" LEDGER="$LEDGER" \
   TEMPLATE="$VAULT/Extras/Templates/🌳 Decision Ledger.md" NAME="🌳 $TITLE - Decision Ledger" \
   PROJECT="$PROJECT" CREATED="$(date '+%Y-%m-%d %H:%M:%S')" LINE="${1:-}" AT="${2:-}" \
   perl -MFcntl=:flock -e '

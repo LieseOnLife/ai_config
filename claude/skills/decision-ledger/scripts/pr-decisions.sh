@@ -42,11 +42,13 @@ for n in "$@"; do
       # A bare label: its risks are the bullets under it.
       risk = 1; label_bullet = bullet; label_indent = indent($0); next
     }
-    # The block runs over blank lines and ends at the first line that is not one of its bullets:
-    # a paragraph or the next **label**, or, under a bulleted label, the next bullet at its level.
+    # The block runs over blank lines and the indented continuation lines of its bullets, and ends
+    # at the first line that is not one of its bullets: a paragraph or the next **label** at the
+    # level of the label, or, under a bulleted label, the next bullet at that level.
     risk && /^[[:space:]]*$/ { next }
     risk {
       if (bullet && (!label_bullet || indent($0) > label_indent)) { out($0); next }
+      if (!bullet && indent($0) > label_indent) { next }
       risk = 0
     }
     section && bullet { out($0) }
