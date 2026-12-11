@@ -67,7 +67,7 @@ The script stamps the time, files a late or backfilled decision at its place in 
 - An agent's flag starts with its class (📜 🔑 🛑 ⚠️ 🧱 ❓), says how to undo it, and a ❓ gives its options and a recommendation.
 - End with its link in parentheses, `([#221670](…))`: the PR, commit, note, or thread. Links in parentheses move to the details entry.
 - `--details` carries the rest the details should hold: the conversation it came from, the reasoning, at most 250 characters.
-- A decision that needs more gets a note from the [[🌳 Decision Log]] template in `Datadog/Projects/Project Details/`, with `ledger:` and `decided_by:` filled in. The call then reads `<one-line summary> ([[🌳 <title> (Decision Log)]])`.
+- A decision that needs more gets a note from the [[🌳 Decision Log]] template in `Datadog/Projects/Project Details/`, with `ledger:` and `decided_by:` filled in. The call then reads `<one-line summary> ([[🌳 <title> (Decision Log)]])`, and that link moves to the details like any other.
 
 An agent's flag also goes under **Needs you** in its report, with a recommendation, and every agent call also goes in its PR's **Decisions I made**.
 
@@ -86,7 +86,7 @@ While a flag of yours is open, keep a watcher running as a background job (a lon
 "$L" wait "<project note>" --who "🤖 <your role>"
 ```
 
-It reads only the note's modified time, once a minute, and costs no tokens. When the note holds an answer you haven't handled and has been unchanged for 2 minutes (she's done typing), it prints the answers and exits, which wakes you. A workspace sees her edit in its vault copy within 5 minutes. A swarm lead leaves out `--who`, to get every flag in the ledger.
+It reads only the note's modified time, once a minute, and costs no tokens. When the note holds an answer you haven't handled and has been unchanged for 2 minutes (she's done typing), it prints the answers and exits, which wakes you. A workspace sees her edit in its vault copy within 5 minutes. A swarm lead leaves out `--who`, to get every flag in the ledger, and leaves it out of `answers` and `handled` too: each `--who` keeps its own list of handled answers.
 
 On each answer:
 1. Act on it: `[w]` means carry on as you are; `[c]` means do what her answer says, and record any new call it leads you to as its own line.

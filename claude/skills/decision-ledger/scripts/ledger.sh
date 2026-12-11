@@ -31,7 +31,8 @@
 # --details  where it was decided and why, for the details entry: a convo link, the reasoning
 # --at       when the call was made, if not now (a relayed or backfilled call): "YYYY-MM-DD HH:MM"
 #            in US Eastern, or an ISO time with a zone (a status line's 2026-12-10T14:12:00Z)
-# --who      the flag's author as the summary shows it ("🤖 pr3.6"); without it, every flag
+# --who      the flag's author as the summary shows it ("🤖 pr3.6"); without it, every flag. Use
+#            the same --who, or none, for answers, handled and wait: each keeps its own handled list
 #
 # A ledger has a summary, `## 🧭 Decisions`, one line per decision in decision order:
 #   - [f] 🤖 pr3.6: ❓ should D9 also check … [[#^d022|›]]
@@ -104,7 +105,7 @@ eastern() {
   printf '%s' "$at"
 }
 
-chars() { perl -CA -e 'print length shift' -- "$1"; }
+chars() { local n; n=$(printf '%s' "$1" | perl -CS -0777 -ne 'print length'); printf '%s' "${n:-0}"; }
 
 # write <op>: under an exclusive flock on this ledger's lock file, create LEDGER from the template
 # when it's missing, then run <op> (add | answer) on it. One perl process does it all; the kernel
@@ -143,7 +144,7 @@ write() {
     $_ .= "\n" for grep { !/\n\z/ } @sum;
 
     if ($ENV{OP} eq "answer") {
-      my ($i) = grep { $sum[$_] =~ /^- \[f\] .*\[\[#\^\Q$ENV{ID}\E\|›\]\]/ } 0..$#sum;
+      my ($i) = grep { $sum[$_] =~ /^- \[f\] .*\[\[#\^\Q$ENV{ID}\E\|›\]\]\s*$/ } 0..$#sum;
       defined $i or die "ledger.sh: no open flag $ENV{ID} in $ledger\n";
       $sum[$i] =~ s/^- \[f\]/- [$ENV{BOX}]/;
       my $j = $i + 1; $j++ while $j <= $#sum && $sum[$j] =~ /^(\t|  )\s*\S/;
@@ -158,13 +159,13 @@ write() {
       $day = $1 if /^### (\d{4}-\d\d-\d\d)/;
       if (/^- (\d\d:\d\d) · .* \^d(\d+)\s*$/) { $when{$2 + 0} = "$day $1"; $max = $2 if $2 > $max }
     }
-    for (@sum) { $max = $1 if /\[\[#\^d(\d+)\|›\]\]/ && $1 > $max }
+    for (@sum) { $max = $1 if /\[\[#\^d(\d+)\|›\]\]\s*$/ && $1 > $max }
     my $id = sprintf "d%03d", $max + 1;
     my ($at, $d, $t) = ($ENV{AT}, split / /, $ENV{AT});
 
     # summary: before the first decision made later; its indented answer lines stay with it
     my $line = "- [$ENV{BOX}] $ENV{SHORT}: $ENV{CALL} [[#^$id|›]]\n";
-    my ($k) = grep { $sum[$_] =~ /^- \[.\] .*\[\[#\^d(\d+)\|›\]\]/ && exists $when{$1 + 0} && $when{$1 + 0} gt $at } 0..$#sum;
+    my ($k) = grep { $sum[$_] =~ /^- \[.\] .*\[\[#\^d(\d+)\|›\]\]\s*$/ && exists $when{$1 + 0} && $when{$1 + 0} gt $at } 0..$#sum;
     unless (defined $k) { $k = @sum; $k-- while $k > 0 && $sum[$k - 1] =~ /^\s*$/ }
     splice @sum, $k, 0, $line;
     push @sum, "\n" unless $sum[-1] =~ /^\s*$/;
@@ -212,7 +213,7 @@ answered() {
     }
     for my $it (@items) {
       next unless $it->{box} =~ /^[wc]$/;
-      my ($id) = $it->{line} =~ /\[\[#\^(d\d+)\|›\]\]/ or next;
+      my ($id) = $it->{line} =~ /\[\[#\^(d\d+)\|›\]\]\s*$/ or next;
       next if $seen{$id};
       next if length $ENV{WHO} && $it->{line} !~ /^- \[.\] \Q$ENV{WHO}\E: /;
       next if $it->{box} eq "c" && !@{ $it->{kids} };
@@ -228,7 +229,8 @@ seen_file() {  # <ledger> <who> → the file that lists the ids this who has han
 # opt_who "$@" → WHO from a --who <name> at the front; sets NWHO to how many args it used
 opt_who() { WHO='' NWHO=0; if [[ "${1:-}" == --who ]]; then WHO=${2:-}; [[ -n "$WHO" ]] || die "--who needs a name"; NWHO=2; fi; }
 
-mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
+# changed <file> → "<modified time, to the nanosecond> <size>": two edits in one second still differ
+changed() { perl -MTime::HiRes=stat -e 'my @s = stat shift; print @s ? "$s[9] $s[7]" : "0 0"' "$1"; }
 
 cmd=${1:-}
 shift || true
@@ -293,8 +295,12 @@ case "$cmd" in
     # The summary names who by emoji and name; the rest of who (model, session, source) goes to
     # the details entry, and so do the call's parenthesized links: "(#221670)", "([a](x), [b](y))".
     short=$(printf '%s' "$who" | perl -CSDA -ne '/^(\S+ \S+)/ and print $1')
-    links=$(printf '%s' "$call" | perl -CSDA -ne 'my @l; while (/\s*\(((?:\[[^\]]*\]\([^)]*\)(?:,\s*)?)+)\)/g) { push @l, $1 } print join(", ", @l)')
-    call=$(printf '%s' "$call" | perl -CSDA -pe 's/\s*\(((?:\[[^\]]*\]\([^)]*\)(?:,\s*)?)+)\)//g; s/\s+$//')
+    # A link is [[a note]] or [text](target), and a target may hold balanced parentheses.
+    split=$(printf '%s' "$call" | perl -CS -0777 -ne '
+      my $lk = qr/\[\[[^\]]+\]\]|\[[^\]]*\]\((?:[^()\s]|\([^()\s]*\))*\)/;
+      my @l; s/\s*\(((?:$lk)(?:,\s*(?:$lk))*)\)/push @l, $1; ""/ge; s/\s+$//;
+      print join(", ", @l), "\n", $_')
+    links=${split%%$'\n'*} call=${split#*$'\n'}
     (( $(chars "$call") <= 250 )) \
       || die "the call is over 250 characters. Write the decision up in its own note (decision-ledger skill) and record a short line linking it."
     (( $(chars "$details") <= 250 )) \
@@ -338,11 +344,15 @@ case "$cmd" in
     done
     [[ "$every$quiet" =~ ^[0-9]+$ ]] || die "--every and --quiet take whole seconds"
     seen=$(seen_file "$LEDGER" "$WHO") last='' out=''
-    # Only a new modified time makes it read the note; the quiet window lets her finish typing.
+    # Only a change to the note makes it read it; the quiet window lets her finish typing. Before
+    # exiting it reads again, so an answer handled meanwhile (by a chat turn) isn't acted on twice.
     while :; do
-      m=$(mtime "$LEDGER")
-      if [[ "$m" != "$last" ]]; then out=$(answered "$LEDGER" "$WHO" "$seen"); last=$m; fi
-      if [[ -n "$out" ]] && (( $(date +%s) - m >= quiet )); then printf '%s\n' "$out"; exit 0; fi
+      c=$(changed "$LEDGER")
+      if [[ "$c" != "$last" ]]; then out=$(answered "$LEDGER" "$WHO" "$seen"); last=$c; fi
+      if [[ -n "$out" ]] && (( $(date +%s) - ${c%%[. ]*} >= quiet )); then
+        out=$(answered "$LEDGER" "$WHO" "$seen")
+        [[ -z "$out" ]] || { printf '%s\n' "$out"; exit 0; }
+      fi
       sleep "$every"
     done
     ;;
