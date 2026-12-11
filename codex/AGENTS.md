@@ -72,7 +72,7 @@ An **agent note** is a task in the Obsidian vault left for a later skill run. Wh
 
 `<skill>` names the skill that acts (`morning`, `evening`, `weekly`, `cloud-admin`, …); the date is the first day it should act. Saje writes them the same way.
 
-**Pickup**, at the start of a skill run: `rg -n --glob '!Extras/Templates/**' -e '- \[ \] .*#agent/<skill>\b' ~/Obsidian/Tech-2`, keeping lines whose `⏳` date is today or earlier (no date means due now). Do each one, then close it in place: `[x]`, then ` → <link to the result> ✅ YYYY-MM-DD`, inserted before any trailing `^block-id`. One you can't do stays open, with the reason under **Needs you**. List every note handled in the report. Agent notes are not Saje's tasks: leave them out of her goals, standups, and stuck-task checks.
+**Pickup**, at the start of a skill run: `rg -n --glob '!Extras/Templates/**' -e '- \[ \] .*#agent/<skill>(\s|$)' ~/Obsidian/Tech-2` lists candidates. Keep real task lines (not examples inside code blocks, quotes, or docs) whose `⏳` date is today or earlier (no date means due now). Do each one, then close it in place: `[x]`, then ` → <link to the result> ✅ YYYY-MM-DD`, inserted before any trailing `^block-id`. One you can't do stays open, with the reason under **Needs you**. List every note handled in the report. Agent notes are not Saje's tasks: leave them out of her goals, standups, and stuck-task checks.
 
 # Obsidian Authorship
 
