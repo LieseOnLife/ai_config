@@ -56,33 +56,51 @@ resolve() {
   LEDGER="$dir/🌳 $TITLE - Decision Ledger.md"
 }
 
-# lock: one writer per ledger on this machine; a lock left by a killed writer expires after a minute.
-lock() {
-  local base="${TMPDIR:-/tmp}/decision-ledger-locks" tries=0
-  mkdir -p "$base"
-  LOCK="$base/$(printf '%s' "$LEDGER" | cksum | cut -d' ' -f1)"
-  until mkdir "$LOCK" 2>/dev/null; do
-    if [[ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; then rmdir "$LOCK" 2>/dev/null || true; continue; fi
-    (( ++tries > 300 )) && die "another writer holds $LOCK; try again"
-    sleep 0.1
-  done
-  trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
-}
-
-create() {  # make LEDGER from the template when it's missing (call with the lock held)
-  [[ -f "$LEDGER" ]] && return
-  local template="$VAULT/Extras/Templates/🌳 Decision Ledger.md"
-  [[ -f "$template" ]] || { echo "ledger.sh: the ledger template is missing: $template" >&2; exit 1; }
-  mkdir -p "$(dirname "$LEDGER")"
-  # Fill the template's Templater tags the way Templater would for a note made by hand.
-  NAME="🌳 $TITLE - Decision Ledger" PROJECT="$PROJECT" CREATED="$(date '+%Y-%m-%d %H:%M:%S')" \
-    perl -pe '
-      BEGIN { ($p = $ENV{PROJECT}) =~ s/(["\\])/\\$1/g; }
-      s/<% tp\.file\.title %>/$ENV{NAME}/g;
-      s/<% tp\.file\.creation_date\("YYYY-MM-DD HH:mm:ss"\) %>/$ENV{CREATED}/g;
-      s/^project:[ \t]*$/project: "[[$p]]"/ if length $p;
-    ' "$template" >"$LEDGER.new"
-  mv "$LEDGER.new" "$LEDGER"
+# write [<line> <at>]: create LEDGER from the template when it's missing, then insert <line>
+# before the first ledger line made later than <at>, so the ledger stays in decision order even
+# when a call is recorded late. One perl process does it all under an exclusive flock on a lock
+# file for this ledger; the kernel drops the lock when the process ends, so a killed writer
+# can't leave it stuck. Each write goes to a temp file renamed over the ledger.
+write() {
+  local locks="${TMPDIR:-/tmp}/decision-ledger-locks"
+  mkdir -p "$locks" "$(dirname "$LEDGER")"
+  LOCKFILE="$locks/$(printf '%s' "$LEDGER" | cksum | cut -d' ' -f1)" LEDGER="$LEDGER" \
+  TEMPLATE="$VAULT/Extras/Templates/🌳 Decision Ledger.md" NAME="🌳 $TITLE - Decision Ledger" \
+  PROJECT="$PROJECT" CREATED="$(date '+%Y-%m-%d %H:%M:%S')" LINE="${1:-}" AT="${2:-}" \
+  perl -MFcntl=:flock -e '
+    sub slurp { open my $f, "<", $_[0] or die "ledger.sh: cannot read $_[0]: $!\n"; local $/; <$f> }
+    sub spew { open my $f, ">", "$_[0].new" or die "ledger.sh: cannot write $_[0]: $!\n"; print $f $_[1]; close $f or die; rename "$_[0].new", $_[0] or die "ledger.sh: cannot replace $_[0]: $!\n" }
+    open my $lock, ">>", $ENV{LOCKFILE} or die "ledger.sh: cannot open lock $ENV{LOCKFILE}: $!\n";
+    flock $lock, LOCK_EX or die "ledger.sh: cannot lock $ENV{LOCKFILE}: $!\n";
+    my $ledger = $ENV{LEDGER};
+    unless (-e $ledger) {
+      -e $ENV{TEMPLATE} or die "ledger.sh: the ledger template is missing: $ENV{TEMPLATE}\n";
+      # Fill the template the way Templater would for a note made by hand.
+      (my $p = $ENV{PROJECT}) =~ s/(["\\])/\\$1/g;
+      my $t = slurp($ENV{TEMPLATE});
+      $t =~ s/<% tp\.file\.title %>/$ENV{NAME}/g;
+      $t =~ s/<% tp\.file\.creation_date\("YYYY-MM-DD HH:mm:ss"\) %>/$ENV{CREATED}/g;
+      $t =~ s/^project:[ \t]*$/project: "[[$p]]"/m if length $p;
+      spew($ledger, $t);
+    }
+    exit 0 unless length $ENV{LINE};
+    my $doc = slurp($ledger);
+    $doc .= ($doc =~ /\n\z/ ? "" : "\n") . "\n## 🧭 Ledger\n" unless $doc =~ /^## 🧭 Ledger/m;
+    my ($head, $body) = $doc =~ /\A(.*?^## 🧭 Ledger[^\n]*\n?)(.*)\z/ms;
+    $head .= "\n" unless $head =~ /\n\z/;
+    my ($out, $done) = ("", 0);
+    for my $l (split /^/m, $body) {
+      if (!$done && $l =~ /^- \[.\] (\d{4}-\d\d-\d\d \d\d:\d\d) ·/ && $1 gt $ENV{AT}) {
+        $out .= "$ENV{LINE}\n"; $done = 1;
+      }
+      $out .= $l;
+    }
+    unless ($done) {
+      $out .= "\n" if length($out) && $out !~ /\n\z/;
+      $out .= "$ENV{LINE}\n";
+    }
+    spew($ledger, $head . $out);
+  '
 }
 
 cmd=${1:-}
@@ -120,8 +138,7 @@ case "$cmd" in
   path)
     if [[ "${1:-}" == --name ]]; then [[ $# -eq 2 ]] || usage; else [[ $# -eq 1 ]] || usage; fi
     resolve "$@"
-    lock
-    create
+    write
     printf '%s\n' "$LEDGER"
     ;;
   add)
@@ -163,28 +180,7 @@ case "$cmd" in
     (( $(printf '%s' "$call" | perl -CS -ne 'print length') <= 250 )) \
       || die "the call is over 250 characters. Write the decision up in its own note (decision-ledger skill) and record a short line linking it."
     line="- [$box] $at · $who · $call"
-    lock
-    create
-    grep -q '^## 🧭 Ledger' "$LEDGER" || printf '\n## 🧭 Ledger\n' >>"$LEDGER"
-    # Insert before the first ledger line made later than this one, so the ledger stays in
-    # decision order even when a call is recorded late.
-    LINE="$line" AT="$at" perl -0777 -i -pe '
-      my ($line, $at) = ($ENV{LINE}, $ENV{AT});
-      my ($head, $body) = /\A(.*?^## 🧭 Ledger[^\n]*\n?)(.*)\z/ms;
-      my ($out, $done) = ("", 0);
-      for my $l (split /^/m, $body) {
-        if (!$done && $l =~ /^- \[.\] (\d{4}-\d\d-\d\d \d\d:\d\d) ·/ && $1 gt $at) {
-          $out .= "$line\n"; $done = 1;
-        }
-        $out .= $l;
-      }
-      unless ($done) {
-        $out .= "\n" if length($out) && $out !~ /\n\z/;
-        $out .= "$line\n";
-      }
-      $head .= "\n" unless $head =~ /\n\z/;
-      $_ = $head . $out;
-    ' "$LEDGER"
+    write "$line" "$at"
     printf '%s\n%s\n' "$LEDGER" "$line"
     ;;
   *) usage ;;
