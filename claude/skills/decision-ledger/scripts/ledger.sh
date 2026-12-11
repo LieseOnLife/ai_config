@@ -9,8 +9,9 @@
 #   ledger.sh whoami --model <model> [--role <role>] [--harness <name>] [--session <id>]
 #       print this agent's <who>: "🤖 <role> (<harness> <model> · <session> · <machine>/<terminal>)"
 #
-# <project>  the project's note (absolute, or relative to the vault), or, for work with no
-#            project note, --name "<name>": the Herdr workstream, else the repo and branch
+# <project>  the project's note (absolute, or relative to the vault), the ledger note itself,
+#            or, for work with no project note, --name "<name>": the Herdr workstream, else the
+#            repo and branch
 # <kind>     an agent's call: flag | routine     a person's call: person | scope-up | scope-down
 # <who>      an agent: what `whoami` prints;  Saje: "👤 Saje via <source>";  anyone else: "👥 <name> via <source>"
 # <call>     "[<flag class>] <what was decided, and why> (<link>)", 250 characters at most
@@ -47,6 +48,12 @@ resolve() {
     local note=$1
     [[ "$note" == /* ]] || note="$VAULT/$note"
     [[ -f "$note" ]] || { echo "ledger.sh: no project note at $note" >&2; exit 1; }
+    if [[ "$(basename "$note")" == "🌳 "*" - Decision Ledger.md" ]]; then
+      # Given the ledger itself (the path a board's Ledger: line holds): use it as it is.
+      LEDGER=$note PROJECT=''
+      TITLE=$(basename "$note" " - Decision Ledger.md"); TITLE=${TITLE#🌳 }
+      return
+    fi
     PROJECT=$(basename "$note" .md)
     dir=$(dirname "$note")
     [[ "$dir" == "$VAULT/Datadog/Projects" ]] && dir=$DETAILS

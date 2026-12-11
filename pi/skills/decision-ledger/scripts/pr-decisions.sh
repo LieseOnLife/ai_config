@@ -32,8 +32,10 @@ for n in "$@"; do
   jq -r .body <<<"$json" | tr -d '\r' | awk -v id="$repo#$n" -v state="$state" '
     function indent(s) { match(s, /^[[:space:]]*/); return RLENGTH }
     function out(s) { print id "\t" state "\t" s }
-    /^#+ .*(Decisions I made|[Aa]ccepted risks)/ { section = 1; risk = 0; next }
-    /^#+ / { section = 0; risk = 0; next }
+    function level(s) { match(s, /^#+/); return RLENGTH }
+    # A section runs until the next heading at its own level or above; its subheadings stay in it.
+    /^#+ .*(Decisions I made|[Aa]ccepted risks)/ { section = level($0); risk = 0; next }
+    /^#+ / { if (section && level($0) <= section) section = 0; risk = 0; next }
     { bullet = ($0 ~ /^[[:space:]]*([-*]|[0-9]+\.)[[:space:]]/) }
     /[Aa]ccepted risks:?\*\*/ {
       rest = $0; sub(/.*[Aa]ccepted risks:?\*\*:?[[:space:]]*/, "", rest)
