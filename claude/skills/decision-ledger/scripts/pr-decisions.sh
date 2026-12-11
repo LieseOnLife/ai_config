@@ -7,8 +7,10 @@
 #
 # Prints one tab-separated line per call:
 #   <owner/repo>#<n>  <PR state>  <bullet>
-# for every bullet under a "Decisions I made" heading, plus each "Accepted risks" bullet
-# that isn't "none". A PR it can't read prints "<owner/repo>#<n>  UNREADABLE  <reason>".
+# for every bullet under a "Decisions I made" or "Accepted risks" heading, and every accepted
+# risk written as a **Accepted risks:** label: the label's own line when the risk follows it,
+# else the bullets under it ("none" prints nothing).
+# A PR it can't read prints "<owner/repo>#<n>  UNREADABLE  <reason>".
 set -uo pipefail
 
 gh_cmd=(gh)
@@ -28,9 +30,23 @@ for n in "$@"; do
   fi
   state=$(jq -r .state <<<"$json")
   jq -r .body <<<"$json" | tr -d '\r' | awk -v id="$repo#$n" -v state="$state" '
-    /^#+ .*Decisions I made/ { inside = 1; next }
-    /^#+ / { inside = 0 }
-    inside && /^[[:space:]]*([-*]|[0-9]+\.)[[:space:]]/ { print id "\t" state "\t" $0; next }
-    /Accepted risks:?\*\*/ && tolower($0) !~ /accepted risks:?\*\*:?[[:space:]]*none/ { print id "\t" state "\t" $0 }
+    function indent(s) { match(s, /^[[:space:]]*/); return RLENGTH }
+    function out(s) { print id "\t" state "\t" s }
+    /^#+ .*(Decisions I made|[Aa]ccepted risks)/ { section = 1; risk = 0; next }
+    /^#+ / { section = 0; risk = 0; next }
+    { bullet = ($0 ~ /^[[:space:]]*([-*]|[0-9]+\.)[[:space:]]/) }
+    /[Aa]ccepted risks:?\*\*/ {
+      rest = $0; sub(/.*[Aa]ccepted risks:?\*\*:?[[:space:]]*/, "", rest)
+      if (tolower(rest) ~ /^none/) { risk = 0; next }
+      if (rest != "") { out($0); risk = 0; next }
+      # A bare label: its risks are the bullets under it.
+      risk = 1; label_bullet = bullet; label_indent = indent($0); next
+    }
+    risk {
+      if ($0 ~ /^[[:space:]]*$/) { risk = 0 }
+      else if (bullet && (!label_bullet || indent($0) > label_indent)) { out($0); next }
+      else if (label_bullet) { risk = 0 }
+    }
+    section && bullet { out($0) }
   '
 done

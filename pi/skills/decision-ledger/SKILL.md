@@ -15,8 +15,9 @@ The PR description's **Decisions I made** is the reviewer's copy of an agent's c
 Templates live in the vault: [[🌳 Decision Ledger]] (`Extras/Templates/🌳 Decision Ledger.md`), which `ledger.sh` fills for a new ledger, and [[🌳 Decision Log]] (`Extras/Templates/🌳 Decision Log.md`), a full write-up for a decision too big for one line. The write-up template follows the Cloud Accounts Confluence decision logs: status, reviewers, context, problem, options compared, decision, consequences.
 
 ## 1. Find the ledger
-1. Find the project note the way `create-pr` Step 5.5 finds it (the Herdr space's `herdr_spaces:` entry, else a reference in context). If there's no project note, list the decisions in your report under **Decisions I made** and stop here.
+1. Find the project note the way `create-pr` Step 5.5 finds it (the Herdr space's `herdr_spaces:` entry, else a reference in context).
 2. Run `~/.pi/agent/skills/decision-ledger/scripts/ledger.sh path "<project note>"`. It prints the ledger's path and creates the note from the template if it's missing. A Datadog project's ledger goes in `Datadog/Projects/Project Details/`, where the project note's Project Details table lists it without a link.
+   With no project note, use `--name "<name>"` in place of the note everywhere (`path`, `add`). The name is your Herdr workstream, else the repo and branch. The ledger still goes in Obsidian, under `Datadog/Projects/Project Details/`, with an empty `project:` for Saje to link later. Say in your report that it has no project note yet.
 
 Done when you have the ledger's path.
 
@@ -61,7 +62,7 @@ The script stamps the date and time (US Eastern), and files a late or backfilled
 
 An agent's flag also goes under **Needs you** in its report, with a recommendation, and every agent call also goes in its PR's **Decisions I made**.
 
-In a swarm, only the lead writes the ledger. Slices send their flags to the lead as `decided:` status lines that carry their own `whoami` (`swarm` skill).
+In a swarm, only the lead writes the ledger. Slices send flags to the lead as `decided:` status lines and keep routine calls in a decisions file the lead files at its done. Both carry the slice's own `whoami` and the time of the call (`swarm` skill).
 
 On a Datadog Workspace, write to its notes-only vault copy at `~/Obsidian/Tech-2`, and `vault-ws-sync.sh` carries it to the laptop. If two machines edit the same ledger within one 5-minute sync pass, the newer copy wins and the other goes to the sync backups. That's why a swarm's ledger is written only from the laptop.
 
@@ -70,8 +71,8 @@ Done when every decision made in your turn, by you or told to you, has its line.
 ## 3. Resolve a flag
 Saje can answer a flag in chat, through `whats-up`, or by changing `[f]` to `[w]` in the note herself.
 1. Edit the flag's line in place: `[f]` becomes `[w]` when she keeps the call, or `[c]` when she changes it.
-2. When she changed it, record her decision as a new line (`person`, `scope-up` or `scope-down`) that names the flag it answers. Then act on her decision.
+2. Record her answer as its own line, at the time and place she gave it: `person` when she keeps the call ("keeps the STS flag on #221670"), or `person`, `scope-up` or `scope-down` when she changes it, saying her call. Name the flag it answers. A `[w]` she set in the note herself, with no answer line naming it yet, gets one from the next agent that reads the ledger: `--at` the note's modified time, `👤 Saje via the ledger note`. Then act on her decision.
 
 Only Saje answers a flag. An `ask` form that submitted its preselection on timeout leaves the flag `[f]`.
 
-Done when the flag's box matches her answer, and a change she made has its own line.
+Done when the flag's box matches her answer and her answer has its own line.
