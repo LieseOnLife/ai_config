@@ -54,7 +54,7 @@ for dir in "${SYNC_DIRS[@]}"; do
     if [[ -d "$AGENT_DIR/$dir" ]]; then
         echo "Syncing agent/$dir/"
         mkdir -p "$BACKUP_DIR/agent/$dir"
-        rsync -av --delete $DRY_RUN "$AGENT_DIR/$dir/" "$BACKUP_DIR/agent/$dir/"
+        rsync -av --delete --exclude='/herdr-glance.ts' $DRY_RUN "$AGENT_DIR/$dir/" "$BACKUP_DIR/agent/$dir/"
     fi
 done
 
