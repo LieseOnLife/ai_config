@@ -71,7 +71,7 @@ for dir in "${SYNC_DIRS[@]}"; do
     if [[ -d "$BACKUP_DIR/$dir" ]]; then
         echo "Installing $dir/"
         mkdir -p "$CLAUDE_DIR/$dir"
-        rsync -av --delete $DRY_RUN "$BACKUP_DIR/$dir/" "$CLAUDE_DIR/$dir/"
+        rsync -av --delete --exclude='/herdr-glance.js' $DRY_RUN "$BACKUP_DIR/$dir/" "$CLAUDE_DIR/$dir/"
     fi
 done
 
@@ -91,6 +91,9 @@ for file in "${PLUGIN_FILES[@]}"; do
         rsync -av $DRY_RUN "$BACKUP_DIR/$file" "$CLAUDE_DIR/$file"
     fi
 done
+
+source "$SCRIPT_DIR/herdr-glance-link.sh"
+link_herdr_glance claude js "$CLAUDE_DIR/hooks" "$DRY_RUN"
 
 echo ""
 echo "Install complete!"

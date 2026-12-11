@@ -74,7 +74,7 @@ for dir in "${SYNC_DIRS[@]}"; do
             echo "Would create $AGENT_DIR/$dir and install its contents"
         else
             mkdir -p "$AGENT_DIR/$dir"
-            rsync -av --delete $DRY_RUN "$BACKUP_DIR/agent/$dir/" "$AGENT_DIR/$dir/"
+            rsync -av --delete --exclude='/herdr-glance.ts' $DRY_RUN "$BACKUP_DIR/agent/$dir/" "$AGENT_DIR/$dir/"
         fi
     fi
 done
@@ -90,6 +90,9 @@ for file in "${SYNC_FILES[@]}"; do
         fi
     fi
 done
+
+source "$SCRIPT_DIR/herdr-glance-link.sh"
+link_herdr_glance omp ts "$AGENT_DIR/extensions" "$DRY_RUN"
 
 if [[ -z "$DRY_RUN" ]]; then
     touch "$AGENT_DIR/.ai-config-managed"

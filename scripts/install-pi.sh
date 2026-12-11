@@ -49,7 +49,7 @@ SYNC_DIRS=(
 )
 
 # Managed by other installers; --delete must leave them alone (see sync-pi.sh).
-RSYNC_EXCLUDES=(--exclude='/openspec-*/' --exclude='/trajectory/')
+RSYNC_EXCLUDES=(--exclude='/openspec-*/' --exclude='/trajectory/' --exclude='/herdr-glance.ts')
 
 # Individual files to install
 SYNC_FILES=(
@@ -88,6 +88,9 @@ for note in ${NOTE_FILES[@]+"${NOTE_FILES[@]}"}; do
     echo "Installing $(basename "$note")"
     rsync -av $DRY_RUN "$note" "$PI_DIR/"
 done
+
+source "$SCRIPT_DIR/herdr-glance-link.sh"
+link_herdr_glance pi ts "$PI_DIR/extensions" "$DRY_RUN"
 
 if [[ -z "$DRY_RUN" ]]; then
     touch "$PI_DIR/.ai-config-managed"

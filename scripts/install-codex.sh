@@ -62,7 +62,7 @@ for dir in "${SYNC_DIRS[@]}"; do
             echo "Would create $CODEX_DIR/$dir and install its contents"
         else
             mkdir -p "$CODEX_DIR/$dir"
-            rsync -av --delete $DRY_RUN "$BACKUP_DIR/$dir/" "$CODEX_DIR/$dir/"
+            rsync -av --delete --exclude='/herdr-glance.js' $DRY_RUN "$BACKUP_DIR/$dir/" "$CODEX_DIR/$dir/"
         fi
     fi
 done
@@ -95,6 +95,9 @@ for name in ${LINKED_SKILLS[@]+"${LINKED_SKILLS[@]}"}; do
         ln -s "$target" "$link"
     fi
 done
+
+source "$SCRIPT_DIR/herdr-glance-link.sh"
+link_herdr_glance codex js "$CODEX_DIR/hooks" "$DRY_RUN"
 
 if [[ -z "$DRY_RUN" ]]; then
     touch "$CODEX_DIR/.ai-config-managed"

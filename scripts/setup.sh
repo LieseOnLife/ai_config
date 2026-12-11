@@ -153,7 +153,7 @@ else
 fi
 
 step "Configs from this repo"
-for tool in claude codex pi zed grinch herdr; do
+for tool in herdr claude codex pi zed grinch; do
     echo "--- install-$tool.sh"
     "$SCRIPT_DIR/install-$tool.sh" ${DRY_FLAG[@]+"${DRY_FLAG[@]}"} || warn "install-$tool.sh did not finish; re-run it on its own"
 done

@@ -34,8 +34,8 @@ SYNC_DIRS=(
 
 # Managed by other installers, so never backed up (or deleted by install-pi.sh):
 # setup.sh regenerates openspec-* skills from the OpenSpec CLI, and the
-# Trajectory installer owns extensions/trajectory.
-RSYNC_EXCLUDES=(--exclude='/openspec-*/' --exclude='/trajectory/')
+# Trajectory installer owns extensions/trajectory; herdr-workstreams owns herdr-glance.ts.
+RSYNC_EXCLUDES=(--exclude='/openspec-*/' --exclude='/trajectory/' --exclude='/herdr-glance.ts')
 
 # Individual files to sync (durable config only — NO credentials/cache)
 SYNC_FILES=(

@@ -47,7 +47,7 @@ for dir in "${SYNC_DIRS[@]}"; do
     if [[ -d "$CLAUDE_DIR/$dir" ]]; then
         echo "Syncing $dir/"
         mkdir -p "$BACKUP_DIR/$dir"
-        rsync -av --delete $DRY_RUN "$CLAUDE_DIR/$dir/" "$BACKUP_DIR/$dir/"
+        rsync -av --delete --exclude='/herdr-glance.js' $DRY_RUN "$CLAUDE_DIR/$dir/" "$BACKUP_DIR/$dir/"
     fi
 done
 

@@ -44,7 +44,7 @@ Not backed up: extensions, themes, the prompt library database, and Zed's local 
 - Herdr TUI: `~/.config/herdr/config.toml` in `herdr/tui/`
 - Pins for app mods and themes that live in their own repos, in `herdr/plugins.env`: the upstream GitHub popup ([mrolafsson/herdr-github](https://github.com/mrolafsson/herdr-github) `app/mods/github`), the workstreams sidebar ([LieseOnLife/herdr-workstreams](https://github.com/LieseOnLife/herdr-workstreams)), and the `herdr-pink` theme that `settings.json` selects ([LieseOnLife/herdr-themes](https://github.com/LieseOnLife/herdr-themes)). Small Herdr mods go in `herdr-workstreams`; ask Saje before creating a new repo for other mods or themes.
 
-Not backed up: Herdr's shipped layouts and mods (rewritten on every start), its state files (`view.json`, `shared.json`, `layouts/.state/`, ...), and the TUI's plugins, sessions, and logs. The omp and pi `herdr-glance.ts` extensions and the Claude Code and Codex `herdr-glance.js` hooks publish each orchestrator's last message or open question as the `workstreams.glance` terminal label that the sidebar shows. In Claude Code, pressing Esc while a question is open can leave the question in the glance until the next prompt; Herdr still shows the actual agent state. Herdr's generated agent-state integrations are installed by Herdr.
+Not backed up: Herdr's shipped layouts and mods (rewritten on every start), its state files (`view.json`, `shared.json`, `layouts/.state/`, ...), and the TUI's plugins, sessions, and logs. The omp and pi `herdr-glance.ts` extensions and the Claude Code and Codex `herdr-glance.js` hooks live in [herdr-workstreams](https://github.com/LieseOnLife/herdr-workstreams/tree/main/publishers) and publish each orchestrator's last message or open question as the `workstreams.glance` terminal label that the sidebar shows. In Claude Code, pressing Esc while a question is open can leave the question in the glance until the next prompt; Herdr still shows the actual agent state. Herdr's generated agent-state integrations are installed by Herdr.
 
 ### omp (oh-my-pi)
 
@@ -181,7 +181,7 @@ Run it after the dotfiles repo's `install_apps.sh` (or Datadog's `laptop-setup.s
    | OpenSpec CLI | `npm install -g @fission-ai/openspec` (installs `node` if missing) |
 
    Third-party formulae/casks are trusted individually (`brew trust --formula|--cask`) before installing. Casks that write to `/Applications` (Zed, Grinch) need sudo, so on a Jamf-managed Mac the script first asks Privileges for temporary admin (like `~/.privilegesalias` does for interactive `brew`), brew prompts for your password, and the admin grant is revoked when setup exits. Vendor installers are downloaded fully before they run. A tool that fails to install becomes a warning at the end; fix it and re-run.
-2. Runs the Claude, Codex, pi, Zed, and Grinch config installers below. Each still asks before overwriting; a declined or failed installer becomes a warning instead of stopping setup.
+2. Runs the Herdr, Claude, Codex, pi, Zed, and Grinch config installers below, cloning herdr-workstreams before linking its publishers. Each still asks before overwriting; a declined or failed installer becomes a warning instead of stopping setup.
 3. Regenerates the six `openspec-*` skills into `~/.pi/agent/skills` (`openspec init <tmp> --tools pi`), so they track the installed OpenSpec version.
 4. Runs the [Trajectory](https://github.com/datadog-labs/trajectory) installer last (if it is already installed it asks, defaulting to yes), so it reconnects every agent and re-adds the MCP entries the config installs just reset. OpenCode's config (`~/.config/opencode`) comes entirely from this step, so it is not backed up here.
 
@@ -190,16 +190,18 @@ Afterwards, sign in: `claude`, `codex`, `opencode auth login`, and `acli jira au
 ## Install
 
 ```bash
+./scripts/install-herdr.sh
 ./scripts/install-claude.sh
 ./scripts/install-codex.sh
 ./scripts/install-pi.sh
 ./scripts/install-zed.sh
 ./scripts/install-omp.sh
 ./scripts/install-grinch.sh
-./scripts/install-herdr.sh
 ```
 
 All installers support `--dry-run`. The Codex installer writes configuration to `~/.codex/` and global user skills to `~/.agents/skills/`, symlinking the skills in `codex/skills-from-pi.txt` to `~/.pi/agent/skills/`. The pi installer writes to `~/.pi/agent/` (resource dirs only — credentials, cache, sessions, and the model registry are left untouched). The omp installer writes to `~/.omp/agent/` plus plugin/marketplace metadata under `~/.omp/` (databases, blobs, cache, logs, and sessions are left untouched). Restart Codex afterward and use `/hooks` to review and trust the installed hooks. Restart pi (or run `/reload` in an interactive session) to load the new extensions, skills, and prompts. Restart omp to pick up its config and extensions.
+
+Install Herdr first so `~/repos/herdr-workstreams/publishers/` exists. Each agent installer links its glance publisher into its existing extension or hook path; it converts an identical old copy, but leaves different files and links untouched. If the clone is missing, install Herdr and rerun the agent installer. Sync excludes these publishers, which belong in herdr-workstreams. Claude and Codex keep their existing hook commands; restart Claude, and restart Codex and review `/hooks` after installing.
 
 ### Enable Grinch on macOS
 
