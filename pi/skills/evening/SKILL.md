@@ -19,6 +19,9 @@ Open tasks carry over by themselves: the daily note's query is `scheduled on or 
 ## 0. Resolve the day
 Run `date`. The target day is today unless the caller passes one (e.g. `/morning` catching up on a missed day). Open its daily note. If it doesn't exist, render the Daily Note template for that date: substitute every Templater tag with literal values and leave no `<%` behind. If the note has no `authorship`, or has `authorship: human`, set `authorship: mixed`.
 
+## 0.5 Agent notes
+Pick up the `#agent/evening` notes due on the target day (AGENTS.md **Agent Notes**).
+
 ## 1. Last thoughts (interactive runs only)
 Ask: "Anything to add before I close out the day?" Wait for the answer. Add her words, as she wrote them, as bullets under the `# <Weekday> Notes` heading. Don't rewrite them, except to fill a placeholder she left, such as "(link to Repo)", with the **Linked** target. Skip this step when the caller is `/morning` or the run is headless.
 
@@ -63,6 +66,7 @@ In chat, in this order:
 1. The summary you wrote.
 2. How many sessions were logged and how many skipped (with the reason).
 3. The stuck-task decisions.
-4. Anything that needs her tomorrow.
+4. The agent notes handled, and any left open.
+5. Anything that needs her tomorrow.
 
 Never send or post anything.

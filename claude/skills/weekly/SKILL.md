@@ -16,10 +16,12 @@ description: Build and maintain Saje's focused weekly Obsidian dashboard from Ji
 - `/morning` uses **Morning Integration** only; `/cloud-admin` uses **Cloud Admin Integration** only.
 ## 1. Resolve the Week
 Compute ISO Monday and Sunday. Find a weekly file by frontmatter `type: weekly_notes` and `date_start: {Monday}`; filenames may be legacy. Refuse to create a second page for the same Monday. On every run, read the target and template fresh.
+## 1.5 Agent Notes
+Pick up the `#agent/weekly` notes due today (AGENTS.md **Agent Notes**), and report them.
 ## 2. Gather Read-only Evidence
 Before changing goals, commitments, task tags, or Jira notes, gather:
 1. Previous weekly close/carry-forward items.
-2. Every unresolved Obsidian checkbox outside templates, plus open standalone `[[🎞️ Task]]` notes. Do not limit discovery to this ISO week. Track each by vault-relative path and original line or note path.
+2. Every unresolved Obsidian checkbox outside templates and agent notes (`#agent/…`), plus open standalone `[[🎞️ Task]]` notes. Do not limit discovery to this ISO week. Track each by vault-relative path and original line or note path.
 3. All active Jira issues assigned to Saje across projects. Reconcile by normalized uppercase Jira key; inspect existing `Datadog/Tasks/🎞️ {KEY}*.md` before proposing a new note.
 4. Daily Slack Summaries from the later of Monday or the last successful refresh through today. Record missing dates; do not infer existence from daily-note embeds.
 5. A Slack gap scan for missing-summary dates, DMs/direct asks, unresolved threads involving Saje, and channels tied to candidate outcomes. Read full threads. Normalize permalinks by channel/message identity, ignoring host aliases and query fragments.

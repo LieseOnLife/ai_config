@@ -23,7 +23,7 @@ Saje comes and goes, so work as if she's away: a question can sit unanswered for
 
 **Decisions.** The project's **decision ledger**, an Obsidian note (`decision-ledger` skill), records every decision on the project in order, each with who made it and when. Give each call you make its line as you make it. Saje's own decisions go in too (scope changes above all), and so do other people's, from meetings, Slack, or reviews. Every call you make without Saje is one of three kinds:
 - **Hard list** (next paragraph): it waits for her.
-- **🚩 Flag**: a call she'd want to see before it ships. Take the safest reversible option, keep working, and flag it, in the ledger and under **Needs you**, until she keeps or changes it. A call is a flag when it is 📜 **spec** (departs from the approved spec, design, or brief, stricter or looser), 🔑 **access** (widens permissions, credentials, or trust, or fails open), 🛑 **override** (overrides a P0/P1 review finding or a grader's REJECTED), ⚠️ **risk** (accepts a known risk that will ship), 🧱 **one-way** (costly to undo once merged: wire formats, field numbers, stored schemas, public names, deleted data), or ❓ **question** (one meant for her or the plan owner). Unsure? Flag it; a flag never stops the work.
+- **🚩 Flag**: a call she'd want to see before it ships. Take the safest reversible option, keep working, and flag it, in the ledger and under **Needs you**, until she keeps or changes it. A call is a flag when it is 📜 **spec** (departs from the approved spec, design, or brief, stricter or looser), 🔑 **access** (widens permissions, credentials, or trust, or fails open), 🛑 **override** (overrides a P0/P1 review finding or a grader's REJECTED), ⚠️ **risk** (accepts a known risk that will ship), 🧱 **one-way** (costly to undo once merged: wire formats, field numbers, stored schemas, public names, deleted data), or ❓ **question** (one meant for her or the plan owner). Unsure? Flag it; a flag never stops the work. Saje answers in the ledger note, and while your flag is open a watcher tells you (`decision-ledger` step 3).
 - **🔧 Routine**: everything else (design options, naming, PR splits, which fix). Take the conventional option and keep going.
 
 Every call also goes under **Decisions I made** in the PR description and the report. She overrides by replying, or by editing the ledger. Any other "ask Saje" or "wait for approval" in these rules or in a skill means decide, record, continue, unless it's on the hard list.
@@ -63,6 +63,16 @@ Saje's glossary: `~/Obsidian/Tech-2/Topics/💡Glossary.md`. Read it before expl
 - The first time you use a codename, acronym, or coined term, define it in one plain sentence, with a concrete example if it's abstract.
 - Describe a PR label, ticket ID, or finding number before you use it ("the worker change that must deploy before the backfill (pr5b)").
 - Answer the question Saje asked first (on work turns, right after the glance line), then give status or CI.
+
+# Agent Notes
+
+An **agent note** is a task in the Obsidian vault left for a later skill run. When work needs a follow-up on a later day, leave one beside its context (the incident, project, or meeting note) rather than counting on anyone to remember:
+
+`- [ ] #agent/<skill> <what to do, with links> ⏳ YYYY-MM-DD`
+
+`<skill>` names the skill that acts (`morning`, `evening`, `weekly`, `cloud-admin`, …); the date is the first day it should act. Saje writes them the same way.
+
+**Pickup**, at the start of a skill run: `rg -n --glob '!Extras/Templates/**' -e '- \[ \] .*#agent/<skill>(\s|$)' ~/Obsidian/Tech-2` lists candidates. Keep real task lines (not examples inside code blocks, quotes, or docs) whose `⏳` date is today or earlier (no date means due now). Do each one, then close it in place: `[x]`, then ` → <link to the result> ✅ YYYY-MM-DD`, inserted before any trailing `^block-id`. One you can't do stays open, with the reason under **Needs you**. List every note handled in the report. Agent notes are not Saje's tasks: leave them out of her goals, standups, and stuck-task checks.
 
 # Obsidian Authorship
 
