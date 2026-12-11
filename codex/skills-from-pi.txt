@@ -18,3 +18,4 @@ split-agent
 swarm
 code-janitor
 stacked-prs
+decision-ledger
