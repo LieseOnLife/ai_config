@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# pr-decisions.sh — list the calls recorded in PR descriptions, so none stays only there.
+#
+# Usage: pr-decisions.sh [--as <gh user>] <owner/repo> <pr number>...
+#   --as: run gh as that account through ~/.pi/agent/skills/wtf/scripts/gh-as.sh
+#         (saje-liese_ddog for ddoghq repos).
+#
+# Prints one tab-separated line per call:
+#   <owner/repo>#<n>  <PR state>  <bullet>
+# for every bullet under a "Decisions I made" heading, plus each "Accepted risks" bullet
+# that isn't "none". A PR it can't read prints "<owner/repo>#<n>  UNREADABLE  <reason>".
+set -uo pipefail
+
+gh_cmd=(gh)
+if [[ "${1:-}" == --as ]]; then
+  [[ -n "${2:-}" ]] || { echo "pr-decisions.sh: --as needs a gh user" >&2; exit 2; }
+  gh_cmd=("$HOME/.pi/agent/skills/wtf/scripts/gh-as.sh" "$2")
+  shift 2
+fi
+repo=${1:-}
+shift || true
+[[ -n "$repo" && $# -gt 0 ]] || { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2; }
+
+for n in "$@"; do
+  if ! json=$("${gh_cmd[@]}" pr view "$n" -R "$repo" --json state,body 2>&1); then
+    printf '%s#%s\tUNREADABLE\t%s\n' "$repo" "$n" "$(printf '%s' "$json" | head -n 1)"
+    continue
+  fi
+  state=$(jq -r .state <<<"$json")
+  jq -r .body <<<"$json" | tr -d '\r' | awk -v id="$repo#$n" -v state="$state" '
+    /^#+ .*Decisions I made/ { inside = 1; next }
+    /^#+ / { inside = 0 }
+    inside && /^[[:space:]]*([-*]|[0-9]+\.)[[:space:]]/ { print id "\t" state "\t" $0; next }
+    /Accepted risks:?\*\*/ && tolower($0) !~ /accepted risks:?\*\*:?[[:space:]]*none/ { print id "\t" state "\t" $0 }
+  '
+done
