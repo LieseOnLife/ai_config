@@ -230,7 +230,7 @@ seen_file() {  # <ledger> <who> → the file that lists the ids this who has han
 opt_who() { WHO='' NWHO=0; if [[ "${1:-}" == --who ]]; then WHO=${2:-}; [[ -n "$WHO" ]] || die "--who needs a name"; NWHO=2; fi; }
 
 # changed <file> → "<modified time, to the nanosecond> <size>": two edits in one second still differ
-changed() { perl -MTime::HiRes=stat -e 'my @s = stat shift; print @s ? "$s[9] $s[7]" : "0 0"' "$1"; }
+changed() { perl -MTime::HiRes=stat -e 'my @s = stat shift; printf "%.9f %d", @s ? @s[9, 7] : (0, 0)' "$1"; }
 
 cmd=${1:-}
 shift || true
@@ -295,12 +295,20 @@ case "$cmd" in
     # The summary names who by emoji and name; the rest of who (model, session, source) goes to
     # the details entry, and so do the call's parenthesized links: "(#221670)", "([a](x), [b](y))".
     short=$(printf '%s' "$who" | perl -CSDA -ne '/^(\S+ \S+)/ and print $1')
-    # A link is [[a note]] or [text](target), and a target may hold balanced parentheses.
+    # A link is [[a note]] or [text](target "title"); a target may be <bracketed>, hold escapes,
+    # or nest balanced parentheses. The trailing "." keeps an empty call from being swallowed.
     split=$(printf '%s' "$call" | perl -CS -0777 -ne '
-      my $lk = qr/\[\[[^\]]+\]\]|\[[^\]]*\]\((?:[^()\s]|\([^()\s]*\))*\)/;
-      my @l; s/\s*\(((?:$lk)(?:,\s*(?:$lk))*)\)/push @l, $1; ""/ge; s/\s+$//;
-      print join(", ", @l), "\n", $_')
-    links=${split%%$'\n'*} call=${split#*$'\n'}
+      my $group = qr{
+        \s*\( ( (?&lk) (?: ,\s* (?&lk) )* ) \)
+        (?(DEFINE)
+          (?<lk> \[\[ [^\]]+ \]\] | \[ (?: \\. | [^\]\\] )* \] \( \s* (?&dest) (?: \s+ (?: "[^"]*" | \x27[^\x27]*\x27 ) )? \s* \) )
+          (?<dest> <[^>\n]*> | (?: \\. | [^()\\\s] | \( (?&dest) \) )* )
+        )
+      }x;
+      my @l; s/$group/push @l, $1; ""/ge; s/\s+$//;
+      print join(", ", @l), "\n", $_, "."')
+    split=${split%.} links=${split%%$'\n'*} call=${split#*$'\n'}
+    [[ -n "$call" ]] || die "the call needs words besides its links: say what was decided"
     (( $(chars "$call") <= 250 )) \
       || die "the call is over 250 characters. Write the decision up in its own note (decision-ledger skill) and record a short line linking it."
     (( $(chars "$details") <= 250 )) \
