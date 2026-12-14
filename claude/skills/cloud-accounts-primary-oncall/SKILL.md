@@ -43,11 +43,11 @@ Glob `/Users/saje.liese/Obsidian/Tech-2/Datadog/Ops/` for `🌧️* - Cloud Acco
    - `gcDate` / `date_start` → Monday's date
    - `date_end` → Monday + 5 days (Saturday)
    - Place the handoff link under `# Last Week`
-4. Write the file. Proceed with Steps 3–6.
+4. Write the file. Proceed with Steps 3–7.
 
 ### Update mode
 
-Read the file into memory. Add new items (Steps 3–5), and refresh the status of existing open items (Step 4c). Never remove existing lines.
+Read the file into memory. Add new items (Steps 3–5), refresh the status of existing open items (Step 4c), and link it from today's daily note (Step 6). Never remove existing lines.
 
 ---
 
@@ -206,11 +206,22 @@ Append new items only within the target sub-section. Change existing lines only 
 
 ---
 
-## Step 6: Report
+## Step 6: Link from Today's Daily Note
+
+Today's daily note is `/Users/saje.liese/Obsidian/Tech-2/Calendar/Daily Notes/{today YYYY-MM-DD}.md`. When it doesn't already link this week's on-call note, add the wikilink as its own line directly under its `# {Weekday} Notes` heading:
+```
+[[🌧️{Monday YYYY-MM-DD} - Cloud Accounts Primary Oncall]]
+```
+Leave the rest of the daily note as it is. When today's daily note doesn't exist yet, skip this step and say so in the report (`/morning` creates daily notes).
+
+---
+
+## Step 7: Report
 
 Print a brief summary:
 - New JIRA tickets added (CLOUDA and CAPA, by provider)
 - New Slack threads added (`cloud-accounts-support` mentions and `cloud-quota` requests)
 - Existing items checked off (`[x]`) or cancelled as moved (`[-]`), with where they went
 - PR reviews marked not ours, with the owning team, so Saje can redirect the requester
+- Whether today's daily note now links the on-call note
 - Anything needing attention (unanswered questions, ambiguous provider, missing info)
