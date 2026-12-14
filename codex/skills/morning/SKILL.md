@@ -116,6 +116,9 @@ _Zoom summary ([view in Zoom](<hub link>)). Attendees: <names, rooms>._
 
 **4. Summarize** in the final report: each note filled in, each one with no summary (e.g. Meet calls without Gemini, or in-person meetings), and Saje's new action items.
 
+### Step 1.7: Agent Notes
+Pick up the `#agent/morning` notes due today (AGENTS.md **Agent Notes**). This runs after Step 1 so a note can target a meeting note created this morning. List each note and its result in the final reply.
+
 ### Step 2: Generate Standup
 Use the connected Slack app or MCP tools to find Saje's messages during the date range, then generate a concise standup grouped by completed work, in-progress work, and blockers. Include source permalinks where useful. If Slack is not connected or authenticated, stop and tell the user which connection is missing.
 
@@ -267,7 +270,7 @@ Agents are pinned to GPT models on the Datadog AI gateway (`ai-gw-openai`), and 
 5. **Report** one line for the final reply: `GPT pins current (newest on gateway: <model>)`, or the PR link with each move (`coder: gpt-6.1-terra → gpt-6.2-…`).
 
 ### Step 7: Done
-Do **not** offer to post the standup to Slack. Include Step 1's meeting list, Step 1.5's notes report and Step 6.5's GPT pin line in the final reply.
+Do **not** offer to post the standup to Slack. Include Step 1's meeting list, Step 1.5's notes report, Step 1.7's agent notes and Step 6.5's GPT pin line in the final reply.
 
 ## Channel Configuration
 To update channels, edit this file directly. The three tiers are:

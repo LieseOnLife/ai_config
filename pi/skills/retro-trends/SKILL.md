@@ -57,8 +57,8 @@ Never page through Slack channel history.
 
 **E. Weekly pages**
 - Each page belongs to the window that holds the majority of its Mon–Fri days, so it's counted once.
-- Count outcomes only from **closed** weeks (those with *Outcome Review* or *Friday Close Snapshot*). Report them as `met (+partly)/total`.
-- For an open current week, mention any outcome already met in Headlines rather than in the count.
+- From **closed** weeks (those with a *Friday Close Snapshot*), take the snapshot's **Completed** and **Selected** counts and report `completed/selected`. Weekly pages no longer have outcomes, so skip any Outcomes section older pages still carry.
+- For an open current week, leave it out of the count.
 - Also pull *Wins* and *Unexpected Work*, and anything carried forward 2 or more times.
 
 **F. Meeting AI notes**
@@ -95,7 +95,7 @@ Table cells hold numbers only. Links go in the Evidence column, at most 2 per ro
 |CLOUDA created / resolved · open at end|… / … · …|… / … · …|created/resolved … vs … /day|…|…|
 |Support items (redirect share)|… (x%)|…|… vs … /summary|…|…|
 |Incidents · CAVM alert items|… · …|… · …|… vs … /day|…|…|
-|Closed-week outcomes met (+partly)/total|…|…|—|…|…|
+|Closed-week tasks completed/selected|…|…|—|…|…|
 
 ### Recurring themes
 - **Theme**: D distinct dates across sources; one line on the pattern — [example](…) · [example](…)
