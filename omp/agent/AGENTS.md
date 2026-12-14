@@ -83,6 +83,8 @@ When you create a note in an Obsidian vault (e.g. `~/Obsidian/Tech-2`), add `aut
 ## Branching with Worktrees
 **All development happens in a worktree — never commit on `main`/`master`. Create a worktree + branch before any implementation.** Always use `git worktree`, never `git switch`/`checkout`/`branch`.
 
+**Exception: the KB repo** (`saje-liese_ddog/kb`, checked out at `~/Obsidian/KB`, Saje's AI-maintained knowledge base). Agents commit straight to `main` and push: no worktree, branch, or PR, and no post-push protocol (it has no CI). The remote already uses the `ddoghq.github.com` SSH alias for the work account. (Saje, 2026-12-14)
+
 ```bash
 REPO=$(basename $(pwd))
 git worktree add ../${REPO}-worktrees/feature-name -b saje/feature-name   # new branch
