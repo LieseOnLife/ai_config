@@ -28,7 +28,7 @@ On the laptop and each workspace that is up, for each target id not yet in its `
 M=~/.pi/agent/models.json; B=~/dd/datadog-pi-packages/packages/refresh-models/bin/refresh-models.mjs
 cp "$M" "$M.bak-$(date +%Y%m%d%H%M)"
 jq --arg id 'openai/gpt-6.2-sol' '.providers["ai-gw-openai"].models |= (if any(.id == $id) then . else . + [{id: $id}] end)' "$M" > "$M.tmp" && mv "$M.tmp" "$M"
-"$B" --json > /tmp/refresh.json; jq -c '{exitCode, added, removed}' /tmp/refresh.json
+r=$("$B" --json); printf '%s\n' "$r" | jq -c '{exitCode, added, removed}'
 ```
 
 The plain `refresh-models.mjs` run fills in the curated fields (name, context window, token limits) and drops models the gateway stopped serving. omp reads the same file through its `pi-models.ts` extension. Don't use `all` or a preset: they rewrite the whole selection. **If `exitCode` isn't `0`, or the new id has no `name` afterwards** (`jq '.providers["ai-gw-openai"].models[] | select(.id == "openai/gpt-6.2-sol") | .name' "$M"`), put the backup back and stop on that machine.
@@ -48,15 +48,15 @@ Make the edits in an ai_config worktree (`saje/gpt-<version>-pins`). Find them a
 | `pi/skills/delegation/SKILL.md` | the example model name |
 | `zed/settings.json` | the `DD_AI_GATEWAY` GPT entries: one per variant, on its newest served version, with `display_name` to match. Zed knows a model by its `name`, so when a retired variant would become a second Sol entry, delete it instead |
 
-Then apply the same edits to the live files. Replace the exact strings in place; never copy the worktree file over, because live files can hold other agents' unmerged changes:
-- **Laptop:** `sd -F 'gpt-6.1-sol' 'gpt-6.2-sol' <file>` (`-F` matches literally, so the dots aren't wildcards), one file per call, in `~/.omp/agent/` (config.yml, agents, AGENTS.md), `~/.pi/agent/` (agents, AGENTS.md, skills), `~/.claude/CLAUDE.md`, `~/.claude/skills/swarm/SKILL.md`, `~/.codex/AGENTS.md` and `~/.config/zed/settings.json`.
-- **Each workspace that is up** (GNU sed; its login shell is zsh, which doesn't split an unquoted `$list`, so loop over files): `for f in ~/.omp/agent/config.yml ~/.omp/agent/agents/*.md ~/.omp/agent/AGENTS.md ~/.pi/agent/agents/*.md ~/.pi/agent/AGENTS.md ~/.pi/agent/skills/*/SKILL.md; do sed -i 's/gpt-6\.1-sol/gpt-6.2-sol/g' "$f"; done`. Escape every dot.
+Then apply the same edits to the live files: only the files step 1's `rg` listed on that machine, never this skill's own folder. Replace the exact strings in place; never copy the worktree file over, because live files can hold other agents' unmerged changes:
+- **Laptop:** `sd -F 'gpt-6.1-sol' 'gpt-6.2-sol' <file>`, one file per call (`-F` matches literally, so the dots aren't wildcards).
+- **Each workspace that is up:** GNU sed, with every dot escaped and each file quoted on its own, because its login shell is zsh, which doesn't split an unquoted `$list`: `sed -i 's/gpt-6\.1-sol/gpt-6.2-sol/g' '/home/bits/.omp/agent/config.yml' '/home/bits/.pi/agent/AGENTS.md' …`.
 
 Finish with the step-1 `rg` on every machine: no old pin left. Then check omp still starts with the edited config, on each machine: `omp -p --no-session "Reply with exactly: OK"`.
 
 ## 4. Codex
 
-Codex talks to OpenAI directly, not the gateway, and its `model` is a bare id (`gpt-6.2-sol`). Move it to the newest Sol only when `codex exec --skip-git-repo-check -m <bare id> "Reply with exactly: OK"` prints `OK`; then edit `codex/config.toml` in the worktree and `~/.codex/config.toml` the same way. If it fails (Codex logged out, or the model isn't on OpenAI), leave it and say so under **Needs you**.
+Codex talks to OpenAI directly, not the gateway, and its `model` is a bare id (`gpt-6.2-sol`). The candidate is the newest served Sol, without its `openai/` prefix. Move Codex to it only when its version is higher than Codex's current one (never move it down to catch up with the gateway) and `codex exec --skip-git-repo-check -m <bare id> "Reply with exactly: OK"` prints `OK`. Then edit `codex/config.toml` in the worktree and `~/.codex/config.toml` the same way. If the check fails (Codex logged out, or the model isn't on OpenAI), leave it and say so under **Needs you**.
 
 ## 5. One PR, then report
 
