@@ -47,7 +47,7 @@ Done when the fork is launched (or its command is in your reply) and your task h
 ## 3. Fork
 You turn one correction into a KB write, with Saje's go-ahead. You work in your own clone, so other captures never touch your files. `CAP=~/.pi/agent/skills/kb-capture/scripts/capture.sh`.
 
-1. **Status:** follow the brief's Report section first. Resuming with a `clone:` line in the status file: reuse the last one; when it holds uncommitted changes, your approved write is in it, so go to step 8.
+1. **Status:** follow the brief's Report section first. Resuming with a `clone:` line in the status file: reuse the last one. Uncommitted changes there mean your approved write was under way: compare the `### cNEW` entry, the page change and the `log.md` line with what you drafted, finish whatever is missing (step 7), then go to step 8. No `### cNEW` left but a `$C.draft`: the push already numbered it, so look for your entry on `origin/main` before pushing again.
 2. **Clone:** `KB` is the brief's `KB checkout:` path, never a default. `C=$("$CAP" clone "$KB" <slug>)`, then append `<ISO time> clone: $C` to the status file. Read `$C/AGENTS.md`, `$C/index.md`, and the last entry of `$C/raw/🧠 Corrections.md` for the entry format.
 3. **Find its home:** the page whose topic the fact belongs to, by `rg` and the index. Out of scope (see above) → status `done: out of scope, belongs in <place>`. The page on `origin/main` already states it (`git -C "$C" show origin/main:<page>`) → status `done: already in [[🧠 Page]]`. Either way `rm -rf "$C"` and stop.
 4. **Check sources:** read the code, doc or note the page cites near the fact. When they disagree with Saje, apply the conflict rule in `AGENTS.md` (her version on the page, the other source under `## Open conflicts`).
