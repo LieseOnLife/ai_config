@@ -3,16 +3,16 @@
 #
 # Usage: herdr-copy-sync.sh [--dry-run | --install | --uninstall]
 #   No flag: one pass. Each PR merged into main in the real repo (LieseOnLife/herdr-workstreams)
-#   that the copy (ddoghq-sandbox/herdr-workstreams) doesn't have yet gets a PR there: its merge
-#   commit is pushed as sync/pr-<N>, and the PR into the copy's main carries the original's title
-#   and description. Saje merges it; the copy deletes the branch on merge. --dry-run: say what a
-#   pass would do and change nothing. --install: a pass every 15 minutes through launchd while
-#   the laptop is awake. --uninstall: stop that.
+#   that the copy (ddoghq-sandbox/herdr-workstreams) doesn't have yet gets a PR there, identical
+#   to the original: its merge commit is pushed under the original's branch name, and the PR into
+#   the copy's main carries the original's title and description, unchanged. Saje merges it; the
+#   copy deletes the branch on merge. --dry-run: say what a pass would do and change nothing.
+#   --install: a pass every 15 minutes through launchd while the laptop is awake. --uninstall:
+#   stop that.
 #
-# A copy PR stands for original #N when the first line of its description links #N; the history
-# copies and every sync PR start that way. PRs merged into another branch reach main through a
-# later PR, so they get none. When the copy's numbers drift from the original's, bare #123
-# references in a copied description are rewritten to link the original.
+# A copy PR stands for original #N when it uses #N's branch name. Older copies are recognized by
+# their sync/pr-<N> or copied/pr-<N> branch, or by a first description line linking #N. PRs merged
+# into another branch reach main through a later PR, so they get none.
 
 set -uo pipefail
 
@@ -94,52 +94,31 @@ git_as() {
 echo "$(date '+%F %T') pass$($dry && echo ' (dry run)')"
 status=0
 
-# The copy PR's request, from the original's `gh pr view` JSON on stdin: a line linking the
-# original, then its description. With drift=true, bare #123s outside code are relinked to the
-# original; owner/repo#123, URL fragments, entities (&#39;) and code spans are left alone.
-payload() {  # <drift true|false> <number> <merge commit> <branch>
-  jq --arg src "$SOURCE" --arg n "$2" --arg sha "${3:0:7}" --arg head "$4" --argjson drift "$1" '
-    def outside(f; d): split(d) | to_entries | map(if .key % 2 == 0 then (.value | f) else .value end) | join(d);
-    def relink: outside(outside(gsub("(?<![A-Za-z0-9_/#&?=-])#(?<k>[0-9]+)\\b"; "\($src)#\(.k)"); "`"); "```");
-    (.body // "") as $b
-    | {title, head: $head, base: "main", maintainer_can_modify: false,
-       body: ("> 📦 **Synced from [\($src)#\($n)](\(.url))**, merged \(.mergedAt[:10]) as `\($sha)`. "
-              + "Merge this to bring this copy'"'"'s `main` up to date with the original.\n\n---\n\n"
-              + (if $drift then $b | relink else $b end))}'
+# The copy PR's request, from the original's `gh pr view` JSON on stdin: the same title and body.
+payload() {  # <branch>
+  jq --arg head "$1" '{title, head: $head, base: "main", maintainer_can_modify: false, body: (.body // "")}'
 }
-# Relink a copy PR whose number differs from its original's.
-relink() {  # <original number> <copy number> [merge commit]
-  local view
-  view=$(as "$SOURCE_USER" gh pr view "$1" -R "$SOURCE" --json title,body,url,mergedAt) || return 1
-  payload true "$1" "${3:-0000000}" "sync/pr-$1" <<<"$view" | jq '{body}' \
-    | as "$COPY_USER" gh api "repos/$COPY/pulls/$2" -X PATCH --input - >/dev/null
-}
-
-# Relinks that failed on an earlier pass: "<original> <copy> <merge commit>" per line.
-if ! $dry && [[ -s "$STATE/relink" ]]; then
-  : >"$STATE/relink.next"
-  while read -r n got oid; do
-    if relink "$n" "$got" "$oid"; then echo "  #$n: relinked $COPY#$got"
-    else echo "$n $got $oid" >>"$STATE/relink.next"; echo "  #$n: relinking $COPY#$got failed again"; status=1; fi
-  done <"$STATE/relink"
-  mv "$STATE/relink.next" "$STATE/relink"
-fi
 
 # Original numbers the copy already stands for, plus ones found already in its main.
 src_re=${SOURCE//./\\\\.}
-if ! have=$(as "$COPY_USER" gh api --paginate "repos/$COPY/pulls?state=all&per_page=100" \
-    --jq ".[] | (.body // \"\") | split(\"\n\")[0] // \"\" | capture(\"$src_re#(?<n>[0-9]+)\") | .n" 2>&1); then
-  echo "  can't list $COPY's PRs: ${have:0:300}"; exit 1
+if ! copies=$(as "$COPY_USER" gh api --paginate "repos/$COPY/pulls?state=all&per_page=100" \
+    --jq ".[] | \"\(.head.ref)\t\((.body // \"\") | split(\"\n\")[0] // \"\" | (capture(\"$src_re#(?<n>[0-9]+)\").n // \"\"))\"" 2>&1); then
+  echo "  can't list $COPY's PRs: ${copies:0:300}"; exit 1
 fi
-[[ -f "$STATE/in-main" ]] && have+=$'\n'$(cat "$STATE/in-main")
 
-# PRs merged into the original's main, oldest first: "<number> <merge commit>".
+# PRs merged into the original's main, oldest first: "<number> <merge commit> <branch>".
 if ! merged=$(as "$SOURCE_USER" gh pr list -R "$SOURCE" --state merged --base main --limit 200 \
-    --json number,mergedAt,mergeCommit --jq 'sort_by(.mergedAt, .number) | .[] | "\(.number) \(.mergeCommit.oid)"' 2>&1); then
+    --json number,mergedAt,mergeCommit,headRefName --jq 'sort_by(.mergedAt, .number) | .[] | "\(.number) \(.mergeCommit.oid) \(.headRefName)"' 2>&1); then
   echo "  can't list $SOURCE's merged PRs: ${merged:0:300}"; exit 1
 fi
-todo=$(while read -r n oid; do
-  [[ -n "$n" ]] && ! grep -qx "$n" <<<"$have" && echo "$n $oid"
+have=$(while IFS=$'\t' read -r head linked; do
+  [[ -n "$linked" ]] && echo "$linked"
+  [[ "$head" =~ ^(sync|copied)/pr-([0-9]+)$ ]] && echo "${BASH_REMATCH[2]}"
+  while read -r n _ branch; do [[ -n "$n" && "$branch" == "$head" ]] && echo "$n"; done <<<"$merged"
+done <<<"$copies")
+[[ -f "$STATE/in-main" ]] && have+=$'\n'$(cat "$STATE/in-main")
+todo=$(while read -r n oid branch; do
+  [[ -n "$n" ]] && ! grep -qx "$n" <<<"$have" && echo "$n $oid $branch"
 done <<<"$merged")
 
 if [[ -z "$todo" ]]; then
@@ -152,23 +131,18 @@ else
 fi
 
 # Stop at the first failure, so a later PR never takes an earlier one's place in the copy.
-while read -r n oid; do
+while read -r n oid branch; do
   [[ -z "$n" ]] && continue
-  if ! view=$(as "$SOURCE_USER" gh pr view "$n" -R "$SOURCE" --json title,body,url,mergedAt 2>&1); then
+  if ! view=$(as "$SOURCE_USER" gh pr view "$n" -R "$SOURCE" --json title,body 2>&1); then
     echo "  #$n: can't read it: ${view:0:300}"; status=1; break
   fi
   title=$(jq -r .title <<<"$view")
-  if $dry; then echo "  would open a PR for #$n from ${oid:0:7}: $title"; continue; fi
-  branch="sync/pr-$n"
+  if $dry; then echo "  would open a PR for #$n from ${oid:0:7} as $branch: $title"; continue; fi
   if ! git_as "$COPY_USER" -C "$STATE/src.git" push -q -f "$COPY_URL" "$oid:refs/heads/$branch"; then
     echo "  #$n: push failed"; status=1; break
   fi
-  if out=$(payload false "$n" "$oid" "$branch" <<<"$view" | as "$COPY_USER" gh api "repos/$COPY/pulls" -X POST --input - 2>&1); then
+  if out=$(payload "$branch" <<<"$view" | as "$COPY_USER" gh api "repos/$COPY/pulls" -X POST --input - 2>&1); then
     got=$(jq -r .number <<<"$out")
-    if [[ "$got" != "$n" ]] && ! relink "$n" "$got" "$oid"; then
-      echo "$n $got $oid" >>"$STATE/relink"
-      echo "  #$n: opened $COPY#$got, but couldn't relink its #references; the next pass retries"; status=1
-    fi
     echo "  #$n → $COPY#$got: $title"
   elif grep -q "A pull request already exists" <<<"$out"; then
     echo "  #$n: $COPY already has an open PR from $branch"
