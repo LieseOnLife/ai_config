@@ -42,7 +42,9 @@ append() { # file, text file: add the text on a fresh line
 
 push() {
   local dir=${1%/} fact=$2 draft
-  [[ -n $dir && -d $dir/.git && $dir == "$ROOT"/* ]] || die 2 "$dir is not a capture clone under $ROOT"
+  [[ -n $dir && -d $dir/.git ]] || die 2 "$dir is not a git checkout"
+  dir=$(cd "$dir" && pwd -P)
+  [[ $dir == "$(cd "$ROOT" && pwd -P)"/* ]] || die 2 "$dir is not a capture clone under $ROOT"
   [[ -n $fact ]] || die 2 "empty fact"
   draft=$dir.draft
   cd "$dir"
@@ -75,7 +77,7 @@ push() {
     append "$RAW" "$draft/${RAW##*/}.add"
     append log.md "$draft/log.md.add"
     git add -A
-    if git diff --cached -U0 | grep -q '^+.*\bcNEW\b'; then
+    if git diff --cached -U0 | grep -E '^\+([^+]|$).*\bcNEW\b' >/dev/null; then
       git reset -q --hard origin/main
       die 2 "cNEW left after numbering; draft kept in $draft"
     fi
