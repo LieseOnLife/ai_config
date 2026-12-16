@@ -72,7 +72,7 @@ For each ticket, determine the **cloud provider** using both methods:
 
 Format each ticket as:
 ```
-- [ ] [CLOUDA-XXXX](https://datadoghq.atlassian.net/browse/CLOUDA-XXXX) - [[👤First Last]] / {Team} - {status}
+- [ ] [CLOUDA-XXXX](https://datadoghq.atlassian.net/browse/CLOUDA-XXXX) - [[👤First Last]] / {Team} - {status} {priority}
 ```
 
 When the requester is an individual person, link as `[[👤First Last]]`. When it's a team or org unit, use the team name as plain text.
@@ -90,7 +90,7 @@ Without the label, the query returns the whole CAPA engineering backlog (sub-tas
 
 The summary carries the provider (`AWS quota: …`, `GCP quota: …`, `Azure quota: …`). Take `quota name`, `account name`, and `location` from the description bullets, because Azure summaries leave out the location. Request `description` in the query's `fields`. Most tickets are filed by `Robot Slack SRE` on behalf of Cloud Quota Manager (CQM), so name the quota and account instead of the reporter. Format:
 ```
-- [ ] [CAPA-XXXX](https://datadoghq.atlassian.net/browse/CAPA-XXXX) - `{quota}` on `{account}` ({location}) - {status}
+- [ ] [CAPA-XXXX](https://datadoghq.atlassian.net/browse/CAPA-XXXX) - `{quota}` on `{account}` ({location}) - {status} {priority}
 ```
 
 If a human filed it, add ` - [[👤First Last]]` after `({location})`. If a human-filed ticket has no provider prefix or quota bullets, use Step 3a's provider logic and `{summary} - [[👤First Last]] - {status}`.
@@ -145,7 +145,7 @@ Determine the cloud provider from context (same keyword logic as Step 3a). If un
 
 Format open items:
 ```
-- [ ] [Slack thread]({thread_url}) - [[👤First Last]] - {brief description}
+- [ ] [Slack thread]({thread_url}) - [[👤First Last]] - {brief description} {priority}
 ```
 
 `{thread_url}` is the parent permalink: `https://dd.enterprise.slack.com/archives/{channel_id}/p{thread_ts without the dot}`, with no `?thread_ts=` query. Search results link to the matching reply, so convert it.
@@ -167,6 +167,20 @@ Always link the person's name as `[[👤First Last]]`.
 
 **Skip** any thread whose parent ID (`p{thread_ts without the dot}`) already appears in the doc.
 
+#### Priority
+
+Every open request (ticket or thread) ends with an Obsidian Tasks priority emoji. Re-rate open items on each run, because a bump or a new reply changes the rating. Completed and moved items don't need one.
+
+| Emoji | Level | When |
+|---|---|---|
+| 🔼 | Medium | Normal request, no time pressure. The default. |
+| ⏫ | High | Seems urgent: the requester bumped it or pinged Saje, a customer, demo, or incident is waiting, it's past the ~3-day SLA, or CQM refiled a prod quota that's still open (a duplicate CAPA ticket). |
+| 🔺 | Highest | Needs doing now: prod is broken or blocked (e.g. master apply failing), a live security exposure, an active incident, or a deadline today. |
+
+**Look at now:** when Saje herself must act or answer now (she was asked directly, or only she can do the step, e.g. a manual apply she owns), and the item is ⏫ or 🔺, also set the checkbox to `[!]`. Drop it back to `[ ]` once she has replied and the ball is with the requester.
+
+Name each 🔺 and `[!]` item in the report, and say which ratings changed since the last run.
+
 #### PR review scope
 
 On-call reviews only cloud-inventory changes under `organizations/` and the Terraform modules those configs source. Before classifying any PR thread, list its files (`gh pr view N -R ddoghq/cloud-inventory --json files -q '.files[].path'`). It's **in scope** when any file is:
@@ -181,7 +195,7 @@ Everything else belongs to another team: `managed-iam/`, `domains/`, `datacenter
 
 ### 4c: Refresh existing open items
 
-Existing lines with status `[ ]`, `[?]`, `[/]` or `[*]` are open. Check each one and update it in place:
+Existing lines with status `[ ]`, `[!]`, `[?]`, `[/]` or `[*]` are open. Check each one, update it in place, and re-rate its priority (see Priority above):
 
 - **CLOUDA/CAPA ticket lines:** query the key (`key = CLOUDA-XXXX`, fields `status`, `assignee`, `resolutiondate`, `updated`). If it's Done, change the line to `- [x] … - Done ({assignee first name}) ✅ {resolution date, else updated date}`.
 - **Slack thread lines:** re-read every thread whose root had activity in the window (the roots collected in 4a/4b). Use the Classify rules above:
@@ -225,3 +239,4 @@ Print a brief summary:
 - PR reviews marked not ours, with the owning team, so Saje can redirect the requester
 - Whether today's daily note now links the on-call note
 - Anything needing attention (unanswered questions, ambiguous provider, missing info)
+- Every 🔺 and `[!]` item, and any ratings that changed since the last run
