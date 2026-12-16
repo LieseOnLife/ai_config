@@ -7,7 +7,7 @@ description: "Saje's KB (~/Obsidian/KB) of how her systems really work. Use when
 
 The **KB** is Saje's knowledge base of how her systems work and why, so she never has to explain the same thing twice. `KB=${KB_DIR:-$HOME/Obsidian/KB}`; its `AGENTS.md` holds the page rules. Run `git -C "$KB" pull -q --ff-only` before you read it; skip the KB when `$KB` doesn't exist on this machine.
 
-**In scope:** durable facts (system behavior, design rules, environment facts) in the KB's areas (`cavm`, `cavm-pools`, `covm`, `trex`, `org-transfer`, `cloud-inventory`, `processes`). **Elsewhere:** a term's meaning goes to the glossary (`wait-what`); a working preference or tooling rule goes to AGENTS.md or a skill; a detail of one task, ticket or in-flight PR stays in that work.
+**In scope:** durable facts (system behavior, design rules, environment facts) in the KB's areas (`cavm`, `cavm-pools`, `covm`, `trex`, `org-transfer`, `cloud-inventory`, `processes`, `oci`). **Elsewhere:** a term's meaning goes to the glossary (`wait-what`); a working preference or tooling rule goes to AGENTS.md or a skill; a detail of one task, ticket or in-flight PR stays in that work.
 
 Your brief's title starts with `KB capture:` → you are the **fork**: go to step 3. Otherwise you are the agent Saje is talking to: steps 1 and 2.
 
