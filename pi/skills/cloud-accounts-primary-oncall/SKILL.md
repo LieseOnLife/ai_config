@@ -15,6 +15,7 @@ Manages the weekly Cloud Accounts Primary On-call Obsidian note by pulling unass
 - **JIRA (quotas)**: CAPA project, `labels = quota-management`, unassigned, status ≠ Done. CAPA is also the Capacity/Quota team's project backlog; only the `quota-management` label marks quota requests
 - **Slack channel (accounts)**: `cloud-accounts-support` (`C08MPTABY23`) — **only threads where Saje (`U01D2L9K04T`) or the `@cloud-accounts-oncall` group (`S08BU18JQ0J`) was @mentioned, or Saje replied** (not a general channel digest)
 - **Slack channel (quotas)**: `cloud-quota` (`C0A0P6WBZBP`) — the topic names `@cloud-accounts-oncall` as the interrupt handler, so **every request thread** counts, mentioned or not
+- **On-call roles**: one person is the **IH** (interrupt handler, `@cloud-accounts-oncall`): Slack triage, access, PR reviews and quotas during business hours. Another is **Primary**: the 24/7 pager, who doesn't watch Slack and handles account creation. A third member covers **ITAR** (gov). Saje often holds only one of these roles, so tag every item with its role and never put another role's work under her "Needs you". Source: [Escalations, On-Call Rotations and SLOs](https://datadoghq.atlassian.net/wiki/spaces/CLOUDA/pages/4673569611)
 
 ---
 
@@ -30,6 +31,21 @@ Glob `/Users/saje.liese/Obsidian/Tech-2/Datadog/Ops/` for `🌧️* - Cloud Acco
   /Users/saje.liese/Obsidian/Tech-2/Datadog/Ops/🌧️{YYYY-MM-DD} - Cloud Accounts Primary Oncall.md
   ```
   where `{YYYY-MM-DD}` is Monday's date.
+
+---
+
+## Step 1.5: Find Who Holds Each Role
+
+Look this up on every run, because rotations hand over mid-week:
+
+- **IH and ITAR**: the newest `set the channel topic` post in `cloud-accounts-support`, e.g. `IH: <@U01D2L9K04T|Saje> :govcloud: ITAR: <@…>`. `IH: None` means nobody holds it right now.
+- **Primary**: the Datadog On-Call schedule `Cloud Accounts - Primary [PN2GXAR]`. The Datadog MCP may be signed out, so call the API through `dd-auth`; the single quotes keep the keys out of the transcript:
+  ```bash
+  dd-auth --domain app.datadoghq.com -- sh -c 'curl -s -H "DD-API-KEY: $DD_API_KEY" -H "DD-APPLICATION-KEY: $DD_APP_KEY" "https://api.datadoghq.com/api/v2/on-call/schedules/3b7118c5-b12e-4a9e-ade8-6ce97f759af6/on-call?include=user"' | jq -r '.included[].attributes.name'
+  ```
+  The IH shift is schedule `48b26f55-f8bf-41ef-a153-1c3627f95b92` (`Cloud Accounts - Office Hours Support`). Use it only when the topic says `None`, since it covers one shift, not the week.
+
+Write the names into the frontmatter (`ih:`, `itar:`, `primary:`, linking `[[👤First Last]]` when that people note exists) and into the three `# Current Tasks` headings (`## 🙋 IH: {name}`, `## 🛂 ITAR: {name}`, `## 🧑‍🚀 Primary: {name}`). Older notes that have a single `tasks` block under `# Current Tasks` get these three blocks instead (copy them from the template).
 
 ---
 
@@ -72,7 +88,7 @@ For each ticket, determine the **cloud provider** using both methods:
 
 Format each ticket as:
 ```
-- [ ] [CLOUDA-XXXX](https://datadoghq.atlassian.net/browse/CLOUDA-XXXX) - [[👤First Last]] / {Team} - {status} {priority}
+- [ ] [CLOUDA-XXXX](https://datadoghq.atlassian.net/browse/CLOUDA-XXXX) - [[👤First Last]] / {Team} - {status} {role tag} {priority}
 ```
 
 When the requester is an individual person, link as `[[👤First Last]]`. When it's a team or org unit, use the team name as plain text.
@@ -90,7 +106,7 @@ Without the label, the query returns the whole CAPA engineering backlog (sub-tas
 
 The summary carries the provider (`AWS quota: …`, `GCP quota: …`, `Azure quota: …`). Take `quota name`, `account name`, and `location` from the description bullets, because Azure summaries leave out the location. Request `description` in the query's `fields`. Most tickets are filed by `Robot Slack SRE` on behalf of Cloud Quota Manager (CQM), so name the quota and account instead of the reporter. Format:
 ```
-- [ ] [CAPA-XXXX](https://datadoghq.atlassian.net/browse/CAPA-XXXX) - `{quota}` on `{account}` ({location}) - {status} {priority}
+- [ ] [CAPA-XXXX](https://datadoghq.atlassian.net/browse/CAPA-XXXX) - `{quota}` on `{account}` ({location}) - {status} {role tag} {priority}
 ```
 
 If a human filed it, add ` - [[👤First Last]]` after `({location})`. If a human-filed ticket has no provider prefix or quota bullets, use Step 3a's provider logic and `{summary} - [[👤First Last]] - {status}`.
@@ -145,7 +161,7 @@ Determine the cloud provider from context (same keyword logic as Step 3a). If un
 
 Format open items:
 ```
-- [ ] [Slack thread]({thread_url}) - [[👤First Last]] - {brief description} {priority}
+- [ ] [Slack thread]({thread_url}) - [[👤First Last]] - {brief description} {role tag} {priority}
 ```
 
 `{thread_url}` is the parent permalink: `https://dd.enterprise.slack.com/archives/{channel_id}/p{thread_ts without the dot}`, with no `?thread_ts=` query. Search results link to the matching reply, so convert it.
@@ -177,9 +193,23 @@ Every open request (ticket or thread) ends with an Obsidian Tasks priority emoji
 | ⏫ | High | Seems urgent: the requester bumped it or pinged Saje, a customer, demo, or incident is waiting, it's past the ~3-day SLA, or CQM refiled a prod quota that's still open (a duplicate CAPA ticket). |
 | 🔺 | Highest | Needs doing now: prod is broken or blocked (e.g. master apply failing), a live security exposure, an active incident, or a deadline today. |
 
-**Look at now:** when Saje herself must act or answer now (she was asked directly, or only she can do the step, e.g. a manual apply she owns), and the item is ⏫ or 🔺, also set the checkbox to `[!]`. Drop it back to `[ ]` once she has replied and the ball is with the requester.
+**Look at now:** when the item is in a role Saje holds this week, she herself must act or answer now (she was asked directly, or only she can do the step, e.g. a manual apply she owns), and it's ⏫ or 🔺, also set the checkbox to `[!]`. Never use `[!]` on another role's items. Drop it back to `[ ]` once she has replied and the ball is with the requester. Keep any `[!]` Saje set by hand.
 
 Name each 🔺 and `[!]` item in the report, and say which ratings changed since the last run.
+
+#### Role
+
+Every task line carries a role tag, placed just before the priority emoji. The `# Current Tasks` blocks filter on these tags:
+
+| Tag | Owns |
+|---|---|
+| `#oncall/primary` | Account lifecycle: every CLOUDA `Cloud Account Request` ticket (creation and deletion), and Slack asks to create, vend, delete or extend an account, sandbox, project or subscription |
+| `#oncall/itar` | Gov work: `:govcloud:` posts, `Cloud Accounts ITAR Ping` threads, and PRs that touch `organizations/aws/gov*` or gov accounts |
+| `#oncall/ih` | Everything else in both channels: access requests, PR reviews, questions, manual applies, and all CAPA and `cloud-quota` quota requests |
+
+- A thread that spans two roles (e.g. a PR batch with one gov PR) gets both tags.
+- Primary doesn't watch Slack. When an account lifecycle ask sits only in a Slack thread, the IH has to hand it to Primary. Until someone does, the report lists it under the IH's handoffs.
+- If Saje holds several roles, everything in them is hers.
 
 #### PR review scope
 
@@ -195,7 +225,7 @@ Everything else belongs to another team: `managed-iam/`, `domains/`, `datacenter
 
 ### 4c: Refresh existing open items
 
-Existing lines with status `[ ]`, `[!]`, `[?]`, `[/]` or `[*]` are open. Check each one, update it in place, and re-rate its priority (see Priority above):
+Existing lines with status `[ ]`, `[!]`, `[?]`, `[/]` or `[*]` are open. Check each one, update it in place, re-rate its priority (see Priority above), and add the role tag if it's missing (see Role above):
 
 - **CLOUDA/CAPA ticket lines:** query the key (`key = CLOUDA-XXXX`, fields `status`, `assignee`, `resolutiondate`, `updated`). If it's Done, change the line to `- [x] … - Done ({assignee first name}) ✅ {resolution date, else updated date}`.
 - **Slack thread lines:** re-read every thread whose root had activity in the window (the roots collected in 4a/4b). Use the Classify rules above:
@@ -232,11 +262,12 @@ Leave the rest of the daily note as it is. When today's daily note doesn't exist
 
 ## Step 7: Report
 
-Print a brief summary:
+Print a brief summary, opening with who holds each role this week. **Needs you** lists only items in Saje's roles; list the other roles' open items separately under the person who holds each role:
 - New JIRA tickets added (CLOUDA and CAPA, by provider)
 - New Slack threads added (`cloud-accounts-support` mentions and `cloud-quota` requests)
 - Existing items checked off (`[x]`) or cancelled as moved (`[-]`), with where they went
 - PR reviews marked not ours, with the owning team, so Saje can redirect the requester
 - Whether today's daily note now links the on-call note
 - Anything needing attention (unanswered questions, ambiguous provider, missing info)
+- IH handoffs: account lifecycle asks that sit only in Slack and haven't been passed to Primary yet
 - Every 🔺 and `[!]` item, and any ratings that changed since the last run
