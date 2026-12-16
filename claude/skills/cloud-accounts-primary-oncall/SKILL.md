@@ -41,9 +41,9 @@ Look this up on every run, because rotations hand over mid-week:
 - **IH and ITAR**: the newest `set the channel topic` post in `cloud-accounts-support`, e.g. `IH: <@U01D2L9K04T|Saje> :govcloud: ITAR: <@…>`. `IH: None` means nobody holds it right now.
 - **Primary**: the Datadog On-Call schedule `Cloud Accounts - Primary [PN2GXAR]`. The Datadog MCP may be signed out, so call the API through `dd-auth`; the single quotes keep the keys out of the transcript:
   ```bash
-  dd-auth --domain app.datadoghq.com -- sh -c 'curl -s -H "DD-API-KEY: $DD_API_KEY" -H "DD-APPLICATION-KEY: $DD_APP_KEY" "https://api.datadoghq.com/api/v2/on-call/schedules/3b7118c5-b12e-4a9e-ade8-6ce97f759af6/on-call?include=user"' | jq -r '.included[].attributes.name'
+  dd-auth --domain app.datadoghq.com -- sh -c 'curl -sf -H "DD-API-KEY: $DD_API_KEY" -H "DD-APPLICATION-KEY: $DD_APP_KEY" "https://api.datadoghq.com/api/v2/on-call/schedules/3b7118c5-b12e-4a9e-ade8-6ce97f759af6/on-call?include=user"' | jq -r '.included[].attributes.name'
   ```
-  The IH shift is schedule `48b26f55-f8bf-41ef-a153-1c3627f95b92` (`Cloud Accounts - Office Hours Support`). Use it only when the topic says `None`, since it covers one shift, not the week.
+  The IH shift is schedule `48b26f55-f8bf-41ef-a153-1c3627f95b92` (`Cloud Accounts - Office Hours Support`). Use it only when the topic says `None`, since it covers one shift, not the week. If a lookup prints nothing (login expired, API error), keep the names already in the frontmatter and say so in the report, instead of blanking the role.
 
 Write the names into the frontmatter (`ih:`, `itar:`, `primary:`, linking `[[👤First Last]]` when that people note exists) and into the three `# Current Tasks` headings (`## 🙋 IH: {name}`, `## 🛂 ITAR: {name}`, `## 🧑‍🚀 Primary: {name}`). Older notes that have a single `tasks` block under `# Current Tasks` get these three blocks instead (copy them from the template).
 
@@ -109,7 +109,7 @@ The summary carries the provider (`AWS quota: …`, `GCP quota: …`, `Azure quo
 - [ ] [CAPA-XXXX](https://datadoghq.atlassian.net/browse/CAPA-XXXX) - `{quota}` on `{account}` ({location}) - {status} {role tag} {priority}
 ```
 
-If a human filed it, add ` - [[👤First Last]]` after `({location})`. If a human-filed ticket has no provider prefix or quota bullets, use Step 3a's provider logic and `{summary} - [[👤First Last]] - {status}`.
+If a human filed it, add ` - [[👤First Last]]` after `({location})`. If a human-filed ticket has no provider prefix or quota bullets, use Step 3a's provider logic and `{summary} - [[👤First Last]] - {status} {role tag} {priority}`.
 
 **Skip** any ticket that already has its own `[CAPA-XXXX](…)` task line in the doc. A key that only appears inside a Slack thread description doesn't count.
 
@@ -125,7 +125,7 @@ Include only threads where **Saje was @mentioned, `@cloud-accounts-oncall` was @
 
 How to find them:
 1. **Saje mentions**: `keywords: ["<@U01D2L9K04T>"]`, `filters: in:<#C08MPTABY23> after:{date}`. **Saje replies**: `filters: in:<#C08MPTABY23> from:<@U01D2L9K04T> after:{date}`.
-2. **`@cloud-accounts-oncall` mentions**: keyword search does NOT match user-group mentions. Page through every channel message in the window (`filters: in:<#C08MPTABY23> after:{date}`, `sort: timestamp`, `include_bots: true`) and collect distinct thread roots: `thread_ts` from the permalink, or `Message_ts` for a top-level message with no replies. `slack_read_thread` each root, and keep threads whose raw text contains `S08BU18JQ0J` (renders as `<!subteam^S08BU18JQ0J>`). The ping may predate the window, e.g. a weeks-old thread with new replies; include it if the thread had activity in the window. `Cloud Accounts Support Forwarder` crossposts from #cloudops carry the group mention, so bots must be included.
+2. **`@cloud-accounts-oncall` mentions**: keyword search does NOT match user-group mentions. Page through every channel message in the window (`filters: in:<#C08MPTABY23> after:{date}`, `sort: timestamp`, `include_bots: true`) and collect distinct thread roots: `thread_ts` from the permalink, or `Message_ts` for a top-level message with no replies. `slack_read_thread` each root, and keep threads whose raw text contains `S08BU18JQ0J` (renders as `<!subteam^S08BU18JQ0J>`). The ping may predate the window, e.g. a weeks-old thread with new replies; include it if the thread had activity in the window. `Cloud Accounts Support Forwarder` crossposts from #cloudops carry the group mention, so bots must be included. Also keep threads with the ITAR group `S09FU66CT6C` (the `Cloud Accounts ITAR Ping` bot posts it) or a `:govcloud:` request, and tag them `#oncall/itar`.
 3. Skip `set the channel topic` bot posts — they mention the IH but aren't requests.
 
 ### 4b: cloud-quota
@@ -193,7 +193,7 @@ Every open request (ticket or thread) ends with an Obsidian Tasks priority emoji
 | ⏫ | High | Seems urgent: the requester bumped it or pinged Saje, a customer, demo, or incident is waiting, it's past the ~3-day SLA, or CQM refiled a prod quota that's still open (a duplicate CAPA ticket). |
 | 🔺 | Highest | Needs doing now: prod is broken or blocked (e.g. master apply failing), a live security exposure, an active incident, or a deadline today. |
 
-**Look at now:** when the item is in a role Saje holds this week, she herself must act or answer now (she was asked directly, or only she can do the step, e.g. a manual apply she owns), and it's ⏫ or 🔺, also set the checkbox to `[!]`. Never use `[!]` on another role's items. Drop it back to `[ ]` once she has replied and the ball is with the requester. Keep any `[!]` Saje set by hand.
+**Look at now:** when the item is in a role Saje holds this week, she herself must act or answer now (she was asked directly, or only she can do the step, e.g. a manual apply she owns), and it's ⏫ or 🔺, also set the checkbox to `[!]`. Never use `[!]` on another role's items. Only Saje clears `[!]`: a sync never turns it back into `[ ]`, though it still moves the item to `[x]` or `[-]` when the thread shows it finished.
 
 Name each 🔺 and `[!]` item in the report, and say which ratings changed since the last run.
 
@@ -207,7 +207,7 @@ Every task line carries a role tag, placed just before the priority emoji. The `
 | `#oncall/itar` | Gov work: `:govcloud:` posts, `Cloud Accounts ITAR Ping` threads, and PRs that touch `organizations/aws/gov*` or gov accounts |
 | `#oncall/ih` | Everything else in both channels: access requests, PR reviews, questions, manual applies, and all CAPA and `cloud-quota` quota requests |
 
-- A thread that spans two roles (e.g. a PR batch with one gov PR) gets both tags.
+- A thread that spans two roles (e.g. a PR batch with one gov PR) gets both tags. It stays open until every ask in it is resolved; when one role's part finishes, drop that role's tag and add a sub-bullet saying what's left.
 - Primary doesn't watch Slack. When an account lifecycle ask sits only in a Slack thread, the IH has to hand it to Primary. Until someone does, the report lists it under the IH's handoffs.
 - If Saje holds several roles, everything in them is hers.
 
@@ -225,7 +225,7 @@ Everything else belongs to another team: `managed-iam/`, `domains/`, `datacenter
 
 ### 4c: Refresh existing open items
 
-Existing lines with status `[ ]`, `[!]`, `[?]`, `[/]` or `[*]` are open. Check each one, update it in place, re-rate its priority (see Priority above), and add the role tag if it's missing (see Role above):
+Under `# Account Requests Tasks`, every task line whose status isn't `[x]` or `[-]` is open (`[ ]`, `[!]`, `[?]`, `[/]`, `[*]`, or any other custom status). Check each one, update it in place, re-rate its priority (see Priority above), and add the role tag if it's missing (see Role above):
 
 - **CLOUDA/CAPA ticket lines:** query the key (`key = CLOUDA-XXXX`, fields `status`, `assignee`, `resolutiondate`, `updated`). If it's Done, change the line to `- [x] … - Done ({assignee first name}) ✅ {resolution date, else updated date}`.
 - **Slack thread lines:** re-read every thread whose root had activity in the window (the roots collected in 4a/4b). Use the Classify rules above:
