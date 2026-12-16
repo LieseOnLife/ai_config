@@ -21,8 +21,9 @@ module.exports = {
           "us-gov-home.awsapps.com",
           "d-9067f50546.awsapps.com",
         ),
-        // GovCloud regional AWS endpoints, e.g. the SSO OIDC authorize page oidc.us-gov-west-1.amazonaws.com.
-        (url) => /(^|\.)us-gov-[a-z]+-\d\.amazonaws\.com$/.test(url.hostname),
+        // GovCloud regional AWS hosts: SSO OIDC (oidc.us-gov-west-1.amazonaws.com, dual-stack .api.aws)
+        // and access portals (us-gov-west-1.portal.amazonaws.com, <id>.portal.us-gov-west-1.app.aws).
+        (url) => /(^|\.)us-gov-[a-z]+-\d\.([a-z0-9-]+\.)*(amazonaws\.com|api\.aws|app\.aws)$/.test(url.hostname),
         (url) =>
           url.hostname === "accounts.google.com" &&
           GOV_GOOGLE_CLIENT_IDS.includes(url.searchParams.get("client_id")),
