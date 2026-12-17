@@ -30,7 +30,12 @@ Run the shared guarded launcher (it uses `open-tab.sh --host herdr --agent omp`,
 
 It acquires the same atomic start lock used by the supervisor and checks live labels again under the lock. Report its returned address. If Saje holds no role, start nothing. If Herdr is unavailable, report the launch command and do not claim it started.
 
-Count unchecked capture lines in `~/Obsidian/Tech-2/Topics/🎣 Captures.md` (including 🚩-prefixed lines) and include `Captures waiting for /evening: N` in the final reply; a missing note means zero. Count only lines with a `- [ ]` task marker, not prose.
+Count unchecked capture lines (including 🚩-prefixed lines) and include `Captures waiting for /evening: N` in the final reply. A missing note means zero:
+
+```sh
+file="$HOME/Obsidian/Tech-2/Topics/🎣 Captures.md"
+if [[ -f "$file" ]]; then grep -Ec '^[[:space:]]*(🚩[[:space:]]*)?-[[:space:]]+\[ \]' "$file" || true; else echo 0; fi
+```
 
 ### Step 0.5: Catch Up AI Sessions
 For each weekday in the Step 0 range, open `Calendar/Daily Notes/YYYY-MM-DD.md`. If the note exists and has no `### 🤖 AI sessions` section, `/evening` didn't run that day. Run step 2 (AI sessions) of the `evening` skill for that date. Skip its questions, the summary and the stuck-task check. List the days you caught up in the final reply.
