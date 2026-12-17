@@ -4,8 +4,7 @@ set -uo pipefail
 state=${ONCALL_STATE_DIR:-$HOME/.local/state/oncall}
 mkdir -p "$state/role-check" || exit 1
 primary=$state/role-check/primary.$$.json
-merged=$state/role-check/window.$$.json
-trap 'rm -f "$primary" "$merged"' EXIT
+trap 'rm -f "$primary"' EXIT
 # Bound the fixed read-only lookup, including children if OAuth waits for a browser.
 bounded() {
   /usr/bin/perl -MPOSIX -e 'my $seconds = shift; my $pid = fork(); defined $pid or exit 1; if (!$pid) { POSIX::setsid(); exec @ARGV; exit 127 } $SIG{ALRM} = sub { kill "KILL", -$pid; waitpid($pid, 0); exit 124 }; alarm $seconds; waitpid($pid, 0); alarm 0; exit(($? & 127) ? 128 + ($? & 127) : $? >> 8)' "$@"
@@ -22,11 +21,5 @@ if ! bounded 25 dd-auth --domain app.datadoghq.com -- sh -c 'curl -sf --max-time
   echo 'Oncall: Primary lookup failed; retaining prior window' >&2
   exit 1
 fi
-# Merge into the latest window so unrelated known roles survive.
-base=$state/window.json
-if [[ -s "$base" ]]; then
-  jq --slurpfile p "$primary" '.roles = (.roles // {}) | .roles.primary = $p[0]' "$base" >"$merged" || exit 1
-else
-  jq -n --slurpfile p "$primary" '{space:"Oncall",roles:{primary:$p[0]}}' >"$merged" || exit 1
-fi
-mv "$merged" "$base"
+# Merge under the same lock as /morning and the orchestrator.
+jq -nc --slurpfile p "$primary" '{roles:{primary:$p[0]}}' | "$(dirname "$0")/window-write.sh"

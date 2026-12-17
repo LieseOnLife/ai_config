@@ -160,4 +160,19 @@ jq -e '.roles.ih.confirmed and .roles.ih.start == 1 and .roles.itar.confirmed an
 cp "$tmp/headless/window.json" "$tmp/headless-before.json"
 if ONCALL_TEST_DD_FAIL=1 ONCALL_STATE_DIR="$tmp/headless" bash "$here/role-check.sh" >/dev/null 2>&1; then fail 'lookup failure accepted'; fi
 cmp -s "$tmp/headless-before.json" "$tmp/headless/window.json" || fail 'failed lookup changed window'
+# Independent writers racing for the same lock retain both role updates.
+mkdir "$tmp/concurrent" "$tmp/concurrent/.window.lock"
+printf '%s\n' '{"space":"Oncall","roles":{}}' >"$tmp/concurrent/window.json"
+printf '%s\n' '{"roles":{"ih":{"confirmed":true,"start":1,"end":100}}}' | ONCALL_STATE_DIR="$tmp/concurrent" "$here/window-write.sh" &
+first_writer=$!
+printf '%s\n' '{"roles":{"primary":{"confirmed":true,"start":2,"end":200}}}' | ONCALL_STATE_DIR="$tmp/concurrent" "$here/window-write.sh" &
+second_writer=$!
+rmdir "$tmp/concurrent/.window.lock"
+wait "$first_writer" || fail 'first concurrent window writer'
+wait "$second_writer" || fail 'second concurrent window writer'
+jq -e '.roles.ih.start == 1 and .roles.primary.start == 2 and .space == "Oncall"' "$tmp/concurrent/window.json" >/dev/null || fail 'concurrent window update lost'
+mkdir "$tmp/concurrent/.window.lock"
+touch -t "$(date -r "$((now - 300))" +%Y%m%d%H%M.%S)" "$tmp/concurrent/.window.lock"
+printf '%s\n' '{"roles":{"itar":{"confirmed":true,"start":3,"end":300}}}' | ONCALL_STATE_DIR="$tmp/concurrent" "$here/window-write.sh" || fail 'stale window lock'
+jq -e '.roles.ih.start == 1 and .roles.primary.start == 2 and .roles.itar.start == 3' "$tmp/concurrent/window.json" >/dev/null || fail 'stale lock merge'
 echo 'PASS: active, labelled, existing, expired, unknown, dry-run, locks, role lookup, recovery, off-role, heartbeat, wrapped week, overlay and headless publisher'
