@@ -23,7 +23,7 @@ Manages the weekly Cloud Accounts Primary On-call Obsidian note by pulling unass
 
 Compute Monday and Sunday of the **current calendar week**.
 
-Glob `/Users/saje.liese/Obsidian/Tech-2/Datadog/Ops/` for `🌧️* - Cloud Accounts Primary Oncall.md` whose date (extracted from filename) falls within the current week (Monday–Sunday).
+Find the current week's existing IH note in `/Users/saje.liese/Obsidian/Tech-2/Datadog/Ops/`, including renamed files: glob `🌧️*.md`, then match frontmatter `date_start` in Monday–Sunday and template `[[🌧️ Cloud Accounts Primary On Call]]`. The filename need not contain `Primary Oncall`. If more than one matches, resolve the active note from its links and current-state summary before writing; never silently create a duplicate.
 
 - **Match found** → **update mode**. Use that file exactly as named; do not rename.
 - **No match** → **create mode**. Filename:
@@ -117,24 +117,9 @@ If a human filed it, add ` - [[👤First Last]]` after `({location})`. If a huma
 
 ## Step 4: Pull Slack Threads
 
-Search both channels from Monday of the current week through today (Slack `after:` is exclusive, so use the day before the window start).
+Follow `~/.pi/agent/skills/oncall-orchestrator/slack-scope.md` for discovery and scope. Search from Monday through today unless the incremental rule below applies.
 
-### 4a: cloud-accounts-support
-
-Include only threads where **Saje was @mentioned, `@cloud-accounts-oncall` was @mentioned, OR Saje posted a reply**. Do not include general channel activity.
-
-How to find them:
-1. **Saje mentions**: `keywords: ["<@U01D2L9K04T>"]`, `filters: in:<#C08MPTABY23> after:{date}`. **Saje replies**: `filters: in:<#C08MPTABY23> from:<@U01D2L9K04T> after:{date}`.
-2. **`@cloud-accounts-oncall` mentions**: keyword search does NOT match user-group mentions. Page through every channel message in the window (`filters: in:<#C08MPTABY23> after:{date}`, `sort: timestamp`, `include_bots: true`) and collect distinct thread roots: `thread_ts` from the permalink, or `Message_ts` for a top-level message with no replies. `slack_read_thread` each root, and keep threads whose raw text contains `S08BU18JQ0J` (renders as `<!subteam^S08BU18JQ0J>`). The ping may predate the window, e.g. a weeks-old thread with new replies; include it if the thread had activity in the window. `Cloud Accounts Support Forwarder` crossposts from #cloudops carry the group mention, so bots must be included. Also keep threads with the ITAR group `S09FU66CT6C` (the `Cloud Accounts ITAR Ping` bot posts it) or a `:govcloud:` request, and tag them `#oncall/itar`.
-3. Skip `set the channel topic` bot posts — they mention the IH but aren't requests.
-
-### 4b: cloud-quota
-
-The channel exists for quota requests and the IH owns it, so include **every request thread with activity in the window**; nobody has to tag us. It's low-volume, so page through all of it: `filters: in:<#C0A0P6WBZBP> after:{date}`, `sort: timestamp`, `include_bots: true`. Collect distinct thread roots (as in 4a, including unanswered top-level requests) and `slack_read_thread` each.
-
-- Skip `set the channel topic` posts and deleted messages.
-- Off-topic asks (e.g. an unrelated PR review posted in the wrong channel): include them only if Saje replied; otherwise list them under "needs attention" in the report.
-- If the thread is about a CAPA ticket, name the key in the description so the two entries can be matched.
+If a live terminal has both `workstreams.role=orchestrator` and `workstreams.kind=oncall` (`hc ls --json --label workstreams.role=orchestrator --label workstreams.kind=oncall`), use this note's frontmatter `synced:` timestamp as the exclusive activity cutoff. Page channel messages after it, filter their timestamps client-side, and read only roots with newer activity. Skip full reads of existing `[x]`, `[X]`, and `[-]` lines; when a skipped root has newer activity, append a brief linked activity note beneath the line without changing its marker. If `synced:` is missing, use the full weekly window. After a successful sync, set `synced:` to the time the pass began; leave it unchanged on failure.
 
 ### Classify (both channels)
 
@@ -161,8 +146,10 @@ Determine the cloud provider from context (same keyword logic as Step 3a). If un
 
 Format open items:
 ```
-- [ ] [Slack thread]({thread_url}) - [[👤First Last]] - {brief description} {role tag} {priority}
+- [ ] [Slack thread]({thread_url}) - [[👤First Last]] - {brief description} 🤖 [{worker}](herdr://agent/{worker}) {role tag} {priority}
 ```
+
+Include the worker link when an orchestrator assigned a worker; omit it for unowned items. Use the actual local or machine-qualified terminal address for `{worker}`.
 
 `{thread_url}` is the parent permalink: `https://dd.enterprise.slack.com/archives/{channel_id}/p{thread_ts without the dot}`, with no `?thread_ts=` query. Search results link to the matching reply, so convert it.
 
@@ -228,7 +215,7 @@ Everything else belongs to another team: `managed-iam/`, `domains/`, `datacenter
 Under `# Account Requests Tasks`, every task line whose status isn't `[x]` or `[-]` is open (`[ ]`, `[!]`, `[?]`, `[/]`, `[*]`, or any other custom status). Check each one, update it in place, re-rate its priority (see Priority above), and add the role tag if it's missing (see Role above):
 
 - **CLOUDA/CAPA ticket lines:** query the key (`key = CLOUDA-XXXX`, fields `status`, `assignee`, `resolutiondate`, `updated`). If it's Done, change the line to `- [x] … - Done ({assignee first name}) ✅ {resolution date, else updated date}`.
-- **Slack thread lines:** re-read every thread whose root had activity in the window (the roots collected in 4a/4b). Use the Classify rules above:
+- **Slack thread lines:** re-read every thread whose root had activity in the window (the roots collected by the shared scope). Use the Classify rules above:
   - Completed → change the status to `[x]`, rewrite any "waiting on…" / "needs our review" tail to say what happened (e.g. "we approved and it merged 11/10"), and end the line with `✅ {date it was resolved}`.
   - Moved → change the status to `[-]`, drop the "waiting on…" tail, end the line with `❌ {date}`, and add a `➡️ Moved to …` sub-bullet.
   - Still open but with new facts (a ticket was created, part of it moved) → keep the status and add a sub-bullet comment.
@@ -254,7 +241,7 @@ Append new items only within the target sub-section. Change existing lines only 
 
 Today's daily note is `/Users/saje.liese/Obsidian/Tech-2/Calendar/Daily Notes/{today YYYY-MM-DD}.md`. When it doesn't already link this week's on-call note, add the wikilink as its own line directly under its `# {Weekday} Notes` heading:
 ```
-[[🌧️{Monday YYYY-MM-DD} - Cloud Accounts Primary Oncall]]
+[[{current IH note filename without .md}]]
 ```
 Leave the rest of the daily note as it is. When today's daily note doesn't exist yet, skip this step and say so in the report (`/morning` creates daily notes).
 

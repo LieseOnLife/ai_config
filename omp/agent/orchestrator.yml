@@ -1,0 +1,5 @@
+# The Oncall and project orchestrators load this overlay with
+# `omp --config ~/.omp/agent/orchestrator.yml` (installed at that path).
+compaction:
+  thresholdTokens: 120000
+  experimentalContextManagement: true

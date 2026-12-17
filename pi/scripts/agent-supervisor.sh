@@ -15,6 +15,7 @@
 #     minutes and `away-check.sh --logins` passes: one nudge to retry, per distinct glance line.
 #     Any other park (a decision from Saje, a quota, an outage) is left alone.
 #   - omp has been working on one turn for 2+ hours: logged, never interrupted.
+# Oncall: restart its orchestrator during a confirmed role window using the shared start guard.
 # On the laptop it also manages Saje's Datadog Workspaces (Herdr machines like ws, ws2, ws3):
 #   - resumes a paused workspace whose agents were working in the last 24 hours (at most once per
 #     12 hours), so its own supervisor can carry on;
@@ -137,6 +138,13 @@ omp_idle() {
 echo "$(date '+%F %T') pass$($dry && echo ' (dry run)')"
 if ! terminals=$(hc ls --json 2>/dev/null </dev/null); then
   say "hc ls failed; is the Herdr server running here?"; exit 1
+fi
+# The same guarded launcher is used by /morning. It ignores missing or expired windows.
+oncall_start=${AGENT_SUPERVISOR_ONCALL_START:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/start.sh}
+if [[ -x "$oncall_start" ]]; then
+  if $dry; then "$oncall_start" --dry-run || status=1
+  else "$oncall_start" || status=1
+  fi
 fi
 logins_ok=""   # away-check runs at most once per pass, and only when a parked agent needs it
 
