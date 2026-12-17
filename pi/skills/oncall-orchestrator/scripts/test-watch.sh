@@ -65,12 +65,16 @@ jq -e '.sources.slack == null and .ts == "1797431400"' "$tmp/failure-state/curso
 mkdir "$tmp/status-state"
 jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/status-state/cursor.json"
 printf 'CLOUDA-2\tdummy\t%s\t0\n' "$tmp/status" >"$tmp/status-state/items.tsv"
-printf '%s\n' 'started' 'blocked: draft reply' 'done: result' >"$tmp/status"
+printf '%s\n' 'started' 'plan: inspect' 'update: drafting' 'blocked: draft reply' 'done: result' >"$tmp/status"
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'status wake'
-jq -e -s '[.[] | select(.kind == "status")] | length == 2' "$tmp/status-state/events.jsonl" >/dev/null || fail 'status lines missing'
+jq -e -s '[.[] | select(.kind == "status") | .text] == ["started", "plan: inspect", "update: drafting", "blocked: draft reply", "done: result"]' "$tmp/status-state/events.jsonl" >/dev/null || fail 'status lines missing'
 eid=$(jq -r 'select(.kind == "status") | .eid' "$tmp/status-state/events.jsonl" | head -n 1)
 bash "$here/watch.sh" --state-dir "$tmp/status-state" --ack "$eid" || fail 'status acknowledgement'
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'second status wake'
+jq -r 'select(.kind == "status") | .eid' "$tmp/status-state/events.jsonl" >"$tmp/status-state/acked.txt"
+printf '%s\n' 'update: sent' >>"$tmp/status"
+[[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'later update wake'
+jq -e -s '[.[] | select(.kind == "status") | .text] == ["started", "plan: inspect", "update: drafting", "blocked: draft reply", "done: result", "update: sent"]' "$tmp/status-state/events.jsonl" >/dev/null || fail 'later update skipped or duplicated'
 mkdir "$tmp/timer-state"
 printf '%s\n' '{"ts":"1797431400","timer":"2020-01-01"}' >"$tmp/timer-state/cursor.json"
 : >"$tmp/timer-state/items.tsv"

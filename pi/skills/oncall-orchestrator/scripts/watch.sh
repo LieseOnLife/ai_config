@@ -212,7 +212,7 @@ status_scan() {
       while IFS= read -r line; do
         number=$((number + 1))
         case "$line" in
-          *blocked:*|*done:*)
+          *started*|*plan:*|*update:*|*blocked:*|*done:*)
             event=$(jq -nc --arg id "$id" --arg target "$target" --arg key "$key" --arg line "$line" --arg n "$number" '{kind:"status",id:$id,target:$target,text:$line,eid:("status:"+$key+":"+$n)}')
             append_event "$event" || return 1;;
         esac
