@@ -124,6 +124,18 @@ rm "$FAKE_LOG.live"
 [[ $("$capture" status) == "$id"$'\t''journaled' ]] || fail 'journaled status'
 pass 'durable drain accounting, lost-run recovery and idempotent relaunch'
 
+# A previous version may have removed the remote entry with only a marker and local brief.
+legacy='capture-20261217-115959-a1b2c3d4'
+printf '%s\n' 'legacy accepted brief' >"$CAPTURE_STATE_DIR/$legacy.md"
+: >"$CAPTURE_STATE_DIR/$legacy.accepted"
+"$capture" drain >"$root/legacy-drain" 2>"$root/legacy-drain.err" || fail 'legacy accepted migration'
+[[ $(cat "$CAPTURE_STATE_DIR/accepted/$legacy.md") == 'legacy accepted brief' ]] || fail 'legacy accepted brief not migrated'
+"$capture" status | grep -Fx "$legacy"$'\t''failed: run never journaled' >/dev/null || fail 'legacy accepted failure not visible'
+missing='capture-20261217-115958-a1b2c3d4'
+: >"$CAPTURE_STATE_DIR/$missing.accepted"
+"$capture" status | grep -Fx "$missing"$'\t''failed: run never journaled; accepted brief unavailable' >/dev/null || fail 'missing legacy brief not visible'
+pass 'previously accepted captures remain visible'
+
 id2='capture-20261217-120001-a1b2c3d4'
 printf 'safe\n' >"$FAKE_REMOTE/queue/$id2.md"
 printf 'outside target\n' >"$root/outside"
@@ -203,7 +215,7 @@ chmod +x "$root/bin/workspaces" "$root/bin/ssh" "$root/bin/rsync" "$root/bin/lau
 export VAULT_WS_SYNC_LOCAL=$root/vault VAULT_WS_SYNC_REMOTE=unused VAULT_WS_SYNC_STATE=$root/sync-state
 export FAKE_REMOTE_VAULT=$root/remote-vault RSYNC_LOG=$root/rsync.log CAPTURE_SKILLS_DIR=$root/fakeskills
 sync=$here/../../../scripts/vault-ws-sync.sh
-"$sync" >"$root/sync.out" 2>"$root/sync.err" || fail 'vault synchronization'
+"$sync" >"$root/sync.out" 2>"$root/sync.err" || { cat "$root/sync.out" "$root/sync.err" >&2; fail 'vault synchronization'; }
 [[ $(cat "$root/vault/Topics/🎣 Captures.md") == 'laptop capture' ]] || fail 'workspace overwrote laptop captures'
 [[ $(cat "$root/remote-vault/Topics/🎣 Captures.md") == 'laptop capture' ]] || fail 'laptop capture not pushed'
 [[ $(cat "$root/vault/Topics/ordinary.md") == 'workspace note' ]] || fail 'ordinary workspace note not pulled'

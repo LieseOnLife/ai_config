@@ -125,6 +125,16 @@ drain() {
     ' "$state/drain.lock" "$0" drain
     return $?
   fi
+  # Older drains left an acceptance marker and local brief outside accepted/.
+  for accepted in "$state"/capture-*.accepted; do
+    [[ -f $accepted && ! -L $accepted ]] || continue
+    slug=${accepted##*/}; slug=${slug%.accepted}
+    [[ $slug =~ ^capture-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ ]] || continue
+    brief=$state/$slug.md; record=$state/accepted/$slug.md
+    if [[ ! -e $record && -f $brief && ! -L $brief ]]; then
+      if ! cp "$brief" "$record.tmp" || ! mv "$record.tmp" "$record"; then result=1; fi
+    fi
+  done
   machines=$("$hc" machine ls --json) || return 1
   if [[ $(printf '%s\n' "$machines" | jq '[.machines[] | select(.state != "connected")] | length') != 0 ]]; then
     echo 'capture.sh: one or more workspaces are disconnected; their queues were not checked' >&2
@@ -190,7 +200,7 @@ drain() {
 }
 
 status() {
-  local record slug journal
+  local record slug journal marker
   for record in "$state"/accepted/capture-*.md; do
     [[ -f $record && ! -L $record ]] || continue
     slug=${record##*/}; slug=${slug%.md}
@@ -200,6 +210,15 @@ status() {
       printf '%s\tjournaled\n' "$slug"
     else
       printf '%s\tfailed: run never journaled\n' "$slug"
+    fi
+  done
+  # An old acceptance marker without a surviving brief still needs attention.
+  for marker in "$state"/capture-*.accepted; do
+    [[ -f $marker && ! -L $marker ]] || continue
+    slug=${marker##*/}; slug=${slug%.accepted}
+    [[ $slug =~ ^capture-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ ]] || continue
+    if [[ ! -f $state/accepted/$slug.md && ! -f $state/journal/$slug.json ]]; then
+      printf '%s\tfailed: run never journaled; accepted brief unavailable\n' "$slug"
     fi
   done
 }
