@@ -7,7 +7,7 @@ PATH="$PATH:/opt/homebrew/bin:/opt/dogbrew/bin:/opt/dogbrew/shims/bin:$HOME/.loc
 export PATH
 
 usage() {
-  echo 'usage: capture.sh add --words <file> --session <id> --context <file> | drain | protected <path>... | locked -- <command> [args...]' >&2
+  echo 'usage: capture.sh add --words <file> --session <id> --context <file> | drain | status | relaunch <id> | protected <path>... | locked -- <command> [args...]' >&2
   exit 2
 }
 
@@ -111,9 +111,9 @@ add() {
 }
 
 drain() {
-  local machines machine names name slug brief tmp accepted fence result=0
+  local machines machine names name slug brief tmp accepted record fence result=0
   [[ $workspace != 1 ]] || { echo 'capture.sh: drain must run on the laptop' >&2; return 1; }
-  mkdir -p "$state" || return 1
+  mkdir -p "$state/accepted" || return 1
   # A sync pass and /evening may drain at once. Do not launch a queue entry twice.
   if [[ ${CAPTURE_DRAIN_LOCKED:-0} != 1 ]]; then
     CAPTURE_DRAIN_LOCKED=1 perl -MFcntl=:flock -e '
@@ -144,7 +144,16 @@ drain() {
       slug=${name%.md}
       brief=$state/$name
       accepted=$state/$slug.accepted
-      if [[ -e $brief || -e $state/journal/$slug.json || -e $accepted ]]; then
+      record=$state/accepted/$name
+      if [[ -e $brief || -e $state/journal/$slug.json || -e $accepted || -e $record ]]; then
+        # Preserve a previously accepted brief before removing its remote copy.
+        if [[ ! -e $record && -f $brief && ! -L $brief ]]; then
+          cp "$brief" "$record.tmp" && mv "$record.tmp" "$record" || { result=1; continue; }
+        fi
+        if [[ ! -f $record || -L $record ]]; then
+          echo "capture.sh: $slug has no durable accepted brief" >&2
+          result=1; continue
+        fi
         # A previous launch may still be reading the brief. Never overwrite or relaunch it.
         printf '%s\n' "$slug"
         if [[ ! -e $accepted && ! -e $state/journal/$slug.json ]]; then
@@ -163,7 +172,8 @@ drain() {
         fi
         printf '\n<<<END_REMOTE_CAPTURE_%s>>>\n\nDelivery machine: %s\n' "$fence" "$machine" >> "$tmp"
         mv "$tmp" "$brief" || { result=1; continue; }
-        if ! start "$brief" >&2; then
+        cp "$brief" "$record.tmp" && mv "$record.tmp" "$record" || { result=1; continue; }
+        if ! start "$record" >&2; then
           printf '%s\n' "$slug"
           result=1; continue
         fi
@@ -179,9 +189,52 @@ drain() {
   return "$result"
 }
 
+status() {
+  local record slug journal
+  for record in "$state"/accepted/capture-*.md; do
+    [[ -f $record && ! -L $record ]] || continue
+    slug=${record##*/}; slug=${slug%.md}
+    [[ $slug =~ ^capture-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ ]] || continue
+    journal=$state/journal/$slug.json
+    if [[ -f $journal ]]; then
+      printf '%s\tjournaled\n' "$slug"
+    else
+      printf '%s\tfailed: run never journaled\n' "$slug"
+    fi
+  done
+}
+
+relaunch() {
+  local slug=$1 record listing running
+  [[ $workspace != 1 && $slug =~ ^capture-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ ]] || usage
+  record=$state/accepted/$slug.md
+  [[ -f $record && ! -L $record ]] || { echo "capture.sh: no accepted record for $slug" >&2; return 1; }
+  if [[ ${CAPTURE_DRAIN_LOCKED:-0} != 1 ]]; then
+    CAPTURE_DRAIN_LOCKED=1 perl -MFcntl=:flock -e '
+      my $lock = shift;
+      open my $fh, ">>", $lock or die "capture drain lock: $!\n";
+      flock $fh, LOCK_EX or die "capture drain lock: $!\n";
+      system @ARGV;
+      exit($? == -1 ? 1 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
+    ' "$state/drain.lock" "$0" relaunch "$slug"
+    return $?
+  fi
+  if [[ -f $state/journal/$slug.json ]]; then echo "$slug already journaled"; return 0; fi
+  listing=$("$hc" ls --json </dev/null) || { echo 'capture.sh: cannot check running captures' >&2; return 1; }
+  running=$(jq -er --arg name "$slug" 'if any(.terminals[]; .state == "live" and .name == $name) then "yes" else "no" end' <<<"$listing") || { echo 'capture.sh: invalid terminal listing' >&2; return 1; }
+  if [[ $running == yes ]]; then
+    echo "$slug already running"; return 0
+  fi
+  # Herdr enforces a unique live name, and the capture run deduplicates this ID under skills.lock.
+  start "$record" || return 1
+  : >"$state/$slug.accepted" || return 1
+}
+
 case ${1:-} in
   add) shift; add "$@" ;;
   drain) [[ $# -eq 1 ]] || usage; drain ;;
+  status) [[ $# -eq 1 ]] || usage; status ;;
+  relaunch) [[ $# -eq 2 ]] || usage; relaunch "$2" ;;
   protected) shift; [[ $# -gt 0 ]] || usage; protected "$@" ;;
   locked) shift; [[ ${1:-} == -- && $# -ge 2 ]] || usage; shift; locked "$@" ;;
   *) usage ;;

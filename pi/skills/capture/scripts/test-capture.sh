@@ -28,7 +28,13 @@ case $1 in
   run)
     printf 'RUN\n' >>"$FAKE_LOG"
     printf '%s\n' "$@" >"$FAKE_LOG.args"
+    if [[ ${FAKE_TRACK_LIVE:-0} == 1 ]]; then
+      while [[ $# -gt 0 && $1 != --name ]]; do shift; done
+      printf '%s\n' "$2" >"$FAKE_LOG.live"
+    fi
     echo t1 ;;
+  ls)
+    if [[ -f $FAKE_LOG.live ]]; then jq -nc --arg name "$(cat "$FAKE_LOG.live")" '{terminals:[{name:$name,state:"live"}]}'; else echo '{"terminals":[]}'; fi ;;
   exec)
     shift 3
     if [[ ${FAIL_REMOVE:-0} == 1 && $* == *'rm --'* ]]; then exit 1; fi
@@ -104,7 +110,19 @@ printf 'rewritten untrusted brief\n' >"$FAKE_REMOTE/queue/$id.md"
 [[ $(grep -c '^RUN$' "$FAKE_LOG") == 1 ]] || fail 'duplicate launch'
 [[ $(cat "$CAPTURE_STATE_DIR/$id.md") == "$first" ]] || fail 'active brief overwritten'
 [[ ! -e $FAKE_REMOTE/queue/$id.md ]] || fail 'accepted queue file not removed'
-pass 'drain accounting and no duplicate relaunch'
+[[ $(cat "$CAPTURE_STATE_DIR/accepted/$id.md") == "$first" ]] || fail 'durable accepted brief missing'
+[[ $("$capture" status) == "$id"$'\t''failed: run never journaled' ]] || fail 'lost run not visible in status'
+FAKE_TRACK_LIVE=1 "$capture" relaunch "$id" >/dev/null || fail 'relaunch of unjournaled run'
+[[ $(grep -c '^RUN$' "$FAKE_LOG") == 2 ]] || fail 'relaunch did not start'
+"$capture" relaunch "$id" >/dev/null || fail 'repeat relaunch'
+[[ $(grep -c '^RUN$' "$FAKE_LOG") == 2 ]] || fail 'live relaunch duplicated'
+mkdir -p "$CAPTURE_STATE_DIR/journal"
+printf '%s\n' '{"state":"prepared"}' >"$CAPTURE_STATE_DIR/journal/$id.json"
+rm "$FAKE_LOG.live"
+"$capture" relaunch "$id" >/dev/null || fail 'journaled relaunch'
+[[ $(grep -c '^RUN$' "$FAKE_LOG") == 2 ]] || fail 'journaled capture relaunched'
+[[ $("$capture" status) == "$id"$'\t''journaled' ]] || fail 'journaled status'
+pass 'durable drain accounting, lost-run recovery and idempotent relaunch'
 
 id2='capture-20261217-120001-a1b2c3d4'
 printf 'safe\n' >"$FAKE_REMOTE/queue/$id2.md"
