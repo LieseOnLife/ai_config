@@ -280,9 +280,13 @@ while :; do
   advance slack "$until" || exit 1
   for source in jira pr; do
     from=$(jq -r --arg s "$source" '.sources[$s] // .ts' "$cursor")
+    scan_from=$from; scan_until=$until; inclusive=0
     : >"$tmp/other"
     if [[ "$source" == jira ]]; then
-      day=$(epoch_date "$from") || exit 1
+      # Jira's MCP truncates updated to minutes. Process completed minutes only;
+      # the boundary minute must be included when the next pass picks it up.
+      scan_from=$(( ${from%%.*} / 60 * 60 )); scan_until=$(( until / 60 * 60 )); inclusive=1
+      day=$(epoch_date "$scan_from") || exit 1
       fetch_jira "$day 00:00" || { echo 'Jira search failed; cursor unchanged' >&2; exit 1; }
     else fetch_prs || { echo 'PR search failed; cursor unchanged' >&2; exit 1; }
     fi
@@ -290,12 +294,12 @@ while :; do
     while IFS= read -r event; do
       updated=$(jq -r '.updated' <<<"$event")
       timestamp=$(to_epoch "$updated") || { echo "invalid update timestamp: $updated" >&2; exit 1; }
-      if awk -v t="$timestamp" -v f="$from" -v u="$until" 'BEGIN {exit !(t > f && t < u)}'; then
+      if awk -v t="$timestamp" -v f="$scan_from" -v u="$scan_until" -v inc="$inclusive" 'BEGIN {exit !((t > f || (inc && t == f)) && t < u)}'; then
         jq -c --arg ts "$timestamp" '. + {ts:$ts,eid:(.kind + ":" + .id + ":" + $ts)}' <<<"$event" >>"$tmp/source-events"
       fi
     done <"$tmp/other"
     while IFS= read -r event; do append_event "$event" || exit 1; done <"$tmp/source-events"
-    advance "$source" "$until" || exit 1
+    advance "$source" "$scan_until" || exit 1
   done
   if (( ! dry )); then
     cycles=$(jq -r '(.cycles // 0) + 1' "$cursor")
