@@ -33,7 +33,7 @@ cat >"$brief" <<EOF
 # Oncall orchestrator
 Read ~/.pi/agent/skills/oncall-orchestrator/SKILL.md and follow it. The role window is at $state/window.json. Set your labels before any other action.
 EOF
-result=$("$launcher" --host herdr --agent omp --brief "$brief" --name '🎻 Oncall' --new-space "$space" --config "$HOME/.omp/agent/orchestrator.yml") || exit 1
+result=$("$launcher" --host herdr --agent omp --brief "$brief" --name '🎻 Oncall' --folder "$HOME" --new-space "$space" --config "$HOME/.omp/agent/orchestrator.yml") || exit 1
 target=${result##*target=}; target=${target%% *}
 [[ -n "$target" && "$target" != "$result" ]] || { echo "Oncall: launcher returned no target: $result" >&2; trap - EXIT; exit 1; }
 # Keep the guard until the new agent has marked itself; otherwise a concurrent pass can duplicate it.
