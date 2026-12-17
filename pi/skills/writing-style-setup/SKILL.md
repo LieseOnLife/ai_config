@@ -56,9 +56,4 @@ Show her the profile and ask what's wrong or missing. Revise until she approves.
 3. Offer a test: rewrite one of her recent messages, or draft a short reply, so she can check the voice.
 
 ## Updating
-When she edits a draft or says it doesn't sound like her:
-1. Work out the rule behind the correction.
-2. Add it to the right section, with her corrected version as the example.
-3. Add a dated changelog line and save.
-
-Don't rebuild the profile from scratch.
+When she edits a draft or says it doesn't sound like her, save her exact words to a file and the draft, corrected version and context to another. Run `~/.pi/agent/skills/capture/scripts/capture.sh add --words <words file> --session <session id> --context <context file>` and continue without waiting. The capture run works out the rule, adds it to the right section with her corrected version as the example, and adds a dated changelog line. She checks it in `/evening`. Don't rebuild the profile from scratch.

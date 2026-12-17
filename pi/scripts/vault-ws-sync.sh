@@ -137,6 +137,8 @@ done < <(awk 'f && $3 == "PROVISIONED" { print $1 } /^NAME/ { f = 1 }' "$STATE/w
 
 # Overwritten laptop copies are kept two weeks.
 find "$STATE/backups" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} + 2>/dev/null
+# Drain workspace corrections after the sync; a capture failure never fails the sync.
+"${CAPTURE_SKILLS_DIR:-$HOME/.pi/agent/skills}/capture/scripts/capture.sh" drain || echo '  capture drain failed' >&2
 # away-check.sh reads this to tell a working sync from a stuck one.
 (( status == 0 )) && touch "$STATE/last-ok"
 exit "$status"
