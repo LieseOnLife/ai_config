@@ -110,12 +110,19 @@ ONCALL_TEST_STATUS=working bash "$supervisor" >/dev/null || fail 'busy heartbeat
 bash "$supervisor" >/dev/null || fail 'heartbeat nudge'
 bash "$supervisor" >/dev/null || fail 'heartbeat rate limit'
 [[ -f "$tmp/nudges" && $(wc -l <"$tmp/nudges" | tr -d ' ') == 1 ]] || fail 'stale watcher nudge not rate-limited'
-# A wrapped week stays stopped even after a later role refresh.
+# A wrapped role stays stopped, but a new window or another role can start in the same week.
 rm "$tmp/live"
-touch "$ONCALL_STATE_DIR/$week/wrapped"
-bash "$supervisor" >/dev/null || fail 'wrapped week'
-[[ ! -f "$tmp/live" ]] || fail 'wrapped week restarted'
-rm "$ONCALL_STATE_DIR/$week/wrapped"
+jq -nc --argjson at "$now" '{at:$at,roles:["ih"]}' >"$ONCALL_STATE_DIR/$week/wrapped"
+bash "$here/start.sh" >/dev/null || fail 'wrapped role'
+[[ ! -f "$tmp/live" ]] || fail 'wrapped role restarted'
+jq -nc --argjson start "$((now - 10))" --argjson end "$((now + 600))" '{roles:{primary:{confirmed:true,start:$start,end:$end}}}' >"$ONCALL_STATE_DIR/window.json"
+bash "$here/start.sh" >/dev/null || fail 'different role after wrap'
+[[ -f "$tmp/live" ]] || fail 'different role suppressed by wrap'
+rm "$tmp/live"
+jq -nc --argjson at "$((now - 20))" '{at:$at,roles:["primary"]}' >"$ONCALL_STATE_DIR/$week/wrapped"
+bash "$here/start.sh" >/dev/null || fail 'later role window'
+[[ -f "$tmp/live" ]] || fail 'later role window suppressed by wrap'
+rm "$tmp/live" "$ONCALL_STATE_DIR/$week/wrapped"
 # No launch is attempted without the installed overlay.
 mv "$HOME/.omp/agent/orchestrator.yml" "$HOME/.omp/agent/config.backup"
 if bash "$here/start.sh" >/dev/null 2>&1; then fail 'missing config accepted'; fi

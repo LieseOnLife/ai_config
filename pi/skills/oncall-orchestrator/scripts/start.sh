@@ -10,8 +10,11 @@ case "${1:-}" in '') ;; --dry-run) dry=1;; *) echo 'usage: start.sh [--dry-run]'
 now=$(date +%s)
 days=$(( $(date +%u) - 1 ))
 week=$(date -v-"${days}"d +%F 2>/dev/null || date -d "$days days ago" +%F)
-[[ ! -f "$state/$week/wrapped" ]] || exit 0
-if ! jq -e --argjson now "$now" '.roles | type == "object" and any(.[]; .confirmed == true and (.start | type == "number") and (.end | type == "number") and .start <= $now and $now < .end)' "$state/window.json" >/dev/null; then
+wrapped='{}'
+if [[ -s "$state/$week/wrapped" ]]; then
+  wrapped=$(jq -ce 'select((.at | type) == "number" and (.roles | type) == "array")' "$state/$week/wrapped") || { echo 'Oncall: invalid wrap marker' >&2; exit 1; }
+fi
+if ! jq -e --argjson now "$now" --argjson wrapped "$wrapped" '.roles | type == "object" and any(to_entries[]; . as $role | .value.confirmed == true and (.value.start | type == "number") and (.value.end | type == "number") and .value.start <= $now and $now < .value.end and (($wrapped.roles // [] | index($role.key)) == null or .value.start > $wrapped.at))' "$state/window.json" >/dev/null; then
   exit 0
 fi
 if ! listing=$(hc ls --json --label workstreams.kind=oncall </dev/null); then
