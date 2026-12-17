@@ -148,7 +148,7 @@ drain() {
       if [[ -e $brief || -e $state/journal/$slug.json || -e $accepted || -e $record ]]; then
         # Preserve a previously accepted brief before removing its remote copy.
         if [[ ! -e $record && -f $brief && ! -L $brief ]]; then
-          cp "$brief" "$record.tmp" && mv "$record.tmp" "$record" || { result=1; continue; }
+          if ! cp "$brief" "$record.tmp" || ! mv "$record.tmp" "$record"; then result=1; continue; fi
         fi
         if [[ ! -f $record || -L $record ]]; then
           echo "capture.sh: $slug has no durable accepted brief" >&2
@@ -172,7 +172,7 @@ drain() {
         fi
         printf '\n<<<END_REMOTE_CAPTURE_%s>>>\n\nDelivery machine: %s\n' "$fence" "$machine" >> "$tmp"
         mv "$tmp" "$brief" || { result=1; continue; }
-        cp "$brief" "$record.tmp" && mv "$record.tmp" "$record" || { result=1; continue; }
+        if ! cp "$brief" "$record.tmp" || ! mv "$record.tmp" "$record"; then result=1; continue; fi
         if ! start "$record" >&2; then
           printf '%s\n' "$slug"
           result=1; continue
