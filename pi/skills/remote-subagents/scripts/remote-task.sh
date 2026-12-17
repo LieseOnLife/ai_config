@@ -53,8 +53,9 @@ spawn_cleanup() {
   if $launched; then echo "remote-task: run $id is live as $target on $machine but has no record" >&2; return; fi
   # shellcheck disable=SC2016
   $made_run && remote 60 'rm -rf "$1"' "$run"
+  # The branch was new (spawn checks), so deleting it can't touch one of Saje's.
   # shellcheck disable=SC2016
-  $made_wt && remote 120 'git -C "$1" worktree remove --force "$2" && { [ -z "$3" ] || git -C "$1" branch -D "$3"; }' "$repo" "$worktree" "$write" >/dev/null
+  $made_wt && remote 120 'git -C "$1" worktree remove --force "$2" 2>/dev/null; [ ! -e "$2" ] || rm -rf "$2"; git -C "$1" worktree prune; [ -z "$3" ] || git -C "$1" branch -D "$3" 2>/dev/null; true' "$repo" "$worktree" "$write" >/dev/null
   rm -rf "${reg:?}/$id"
 }
 
@@ -176,16 +177,20 @@ cmd_spawn() {
     worktree="$(dirname "$repo")/$(basename "$repo")-worktrees/rt-$id"
     if [[ -n "$write" ]]; then
       # shellcheck disable=SC2016
+      ! remote 60 'git -C "$1" rev-parse --verify --quiet "refs/heads/$2" >/dev/null' "$repo" "$write" \
+        || die "branch $write already exists on $machine; pick a new --write branch"
+      made_wt=true  # set first: a failed add can still leave the branch or a partial worktree
+      # shellcheck disable=SC2016
       remote 300 'git -C "$1" worktree add -q -b "$2" "$3" "$4"' "$repo" "$write" "$worktree" "$sha" || die "couldn't make worktree on branch $write"
     else
+      made_wt=true
       # shellcheck disable=SC2016
       remote 300 'git -C "$1" worktree add -q --detach "$2" "$3"' "$repo" "$worktree" "$sha" || die "couldn't make worktree at $sha"
     fi
-    made_wt=true
   fi
+  made_run=true  # the id is unique, so anything at $run is this spawn's
   # shellcheck disable=SC2016
   remote 60 'mkdir -p "$(dirname "$1")" && mkdir -m 700 "$1" && mkdir "$1/inputs" "$1/out"' "$run" || die "couldn't make a fresh $run"
-  made_run=true
   for f in ${inputs[@]+"${inputs[@]}"}; do
     # shellcheck disable=SC2094 # reads the laptop file, writes the workspace copy
     hc file write --on "$machine" "$run/inputs/$(basename "$f")" <"$f" >/dev/null || die "couldn't copy $f"
@@ -197,7 +202,7 @@ cmd_spawn() {
   # shellcheck disable=SC2016
   def=$(remote 120 'f=$HOME/.omp/agent/agents/$1.md; d=$HOME/.local/state/remote-task/agents
     # Unpack into a temporary folder and publish it whole, so a parallel spawn never sees half of it.
-    [ -f "$f" ] || { [ -d "$d" ] || { t=$(mktemp -d "$d.XXXXXX") && "$2" agents unpack --force --dir "$t" >/dev/null 2>&1 && mv "$t" "$d" 2>/dev/null; rm -rf "$t"; }; f=$d/$1.md; }
+    [ -f "$f" ] || { [ -d "$d" ] || { t=$(mktemp -d "$d.XXXXXX") && "$2" agents unpack --force --dir "$t" >/dev/null 2>&1 && mv -T "$t" "$d" 2>/dev/null; rm -rf "$t"; }; f=$d/$1.md; }
     cat "$f"' "$agent" "$omp") \
     || die "no agent named $agent on $machine"
   front=$(awk 'NR==1 && /^---$/ {f=1; next} f && /^---$/ {exit} f' <<<"$def")
@@ -252,7 +257,8 @@ EOF
 
   start || die "hc run failed on $machine"
   launched=true
-  save || die "couldn't record run $id (it's running as $target on $machine)"
+  # Exit 6, not 1: the run is live, so the caller must not fall back to a second, local copy.
+  save || { echo "remote-task: run $id is live as $target on $machine but couldn't be recorded; don't start it again" >&2; exit 6; }
   echo "id=$id machine=$machine target=$target sha=$sha worktree=$worktree"
   [[ -z "$model_note" ]] || echo "note: $model_note"
 }

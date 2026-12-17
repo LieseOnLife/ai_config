@@ -18,7 +18,7 @@ This is the default. Use the local `task` tool only when the spawn's branch belo
 | Prod, a laptop-only login, or a laptop-only tool | local |
 | Your `agent://` or `local://` URLs, or files it writes for you to read | **remote**: copy inputs with `--input`, take files back from `out/` |
 
-**Backup:** when `spawn` exits nonzero, nothing is left running (it undoes its own worktree and reservation). Exit 2 (no workspace reachable), 4 (every workspace at its cap) or 1 (that workspace couldn't set the run up: its message says why): use the local `task` tool for that spawn and say so in your report. That's the backup, not a second default. A message about broken commit signing goes under **Needs you** for Saje.
+**Backup:** when `spawn` exits 1, 2 or 4, nothing is left running (it undoes its own worktree and reservation). Exit 2 (no workspace reachable), 4 (every workspace at its cap) or 1 (that workspace couldn't set the run up: its message says why): use the local `task` tool for that spawn and say so in your report. That's the backup, not a second default. A message about broken commit signing goes under **Needs you** for Saje. **Exit 6 is different:** the run started but couldn't be recorded on the laptop, so don't start it anywhere else; tell Saje its target from the message.
 
 ## 2. Spawn
 Write each brief like a `task` brief: self-contained, since the subagent sees only the brief, its worktree and its inputs. Then, from a laptop Herdr terminal:
