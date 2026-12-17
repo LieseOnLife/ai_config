@@ -14,7 +14,7 @@ export AGENT_SUPERVISOR_ONCALL_CHECK="$tmp/bin/role-check"
 cat >"$tmp/bin/hc" <<'HC'
 #!/usr/bin/env bash
 case "$1" in
-  ls) if [[ -f "$ONCALL_TEST_ROOT/live" ]]; then echo '{"terminals":[{"address":"t1","state":"live","status":"idle","turn":0}]}'; else echo '{"terminals":[]}'; fi;;
+  ls) if [[ ${ONCALL_TEST_PROJECT_LIVE:-0} == 1 && $* == *'workstreams.project=Oncall'* ]]; then echo '{"terminals":[{"address":"project1","state":"live"}]}'; elif [[ -f "$ONCALL_TEST_ROOT/live" ]]; then echo '{"terminals":[{"address":"t1","state":"live","status":"idle","turn":0}]}'; else echo '{"terminals":[]}'; fi;;
   get) printf '{"address":"t1","state":"live","status":{"state":"%s"},"foreground":{"name":"omp"},"labels":{"workstreams.role":"orchestrator","workstreams.kind":"oncall"}}\n' "${ONCALL_TEST_STATUS:-idle}";;
   label) printf '%s\n' "$*" >>"$ONCALL_TEST_ROOT/labels";;
   send) [[ "$2" == -- ]] || exit 2; printf '%s\n' "$4" >>"$ONCALL_TEST_ROOT/nudges";;
@@ -57,6 +57,8 @@ grep -q 'label t1 workstreams.role=orchestrator workstreams.kind=oncall workstre
 bash "$supervisor" >/dev/null || fail 'existing terminal'
 [[ $(wc -l <"$tmp/launches" | tr -d ' ') == 1 ]] || fail 'duplicate launch'
 rm "$tmp/live"
+out=$(ONCALL_TEST_PROJECT_LIVE=1 bash "$here/start.sh") || fail 'other-kind project lookup'
+[[ "$out" == *'Oncall already live: project1'* && ! -f "$tmp/live" ]] || fail 'different-kind Oncall project duplicated'
 window "$((now - 600))" "$((now - 60))" true
 bash "$supervisor" >/dev/null || fail 'expired window'
 window "$((now - 60))" "$((now + 600))" false

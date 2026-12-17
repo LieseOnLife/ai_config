@@ -15,7 +15,7 @@ project=Oncall              # the project's actual name
 hc label "$HC_TERMINAL_ID" workstreams.role=orchestrator "workstreams.kind=$kind" "workstreams.project=$project"
 ```
 
-Use the literal kind `oncall` or `project`; project is the actual project name (Oncall uses `Oncall`). Make the tab name contain 🎻; labels, not the name, determine recognition. Before starting another orchestrator, search `hc ls --json --label workstreams.role=orchestrator --label workstreams.kind=<kind> --label 'workstreams.project=<project name>'`. There is at most one live orchestrator of that kind per project. Oncall has one global Oncall orchestrator; report its address instead of starting another.
+Use the literal kind `oncall` or `project`; project is the actual project name (Oncall uses `Oncall`). Make the tab name contain 🎻; labels, not the name, determine recognition. Before starting another orchestrator, search `hc ls --json --label workstreams.role=orchestrator --label 'workstreams.project=<project name>'`. There is at most one live orchestrator per project; kind describes its job, not a separate slot. Oncall has one global Oncall orchestrator; report its address instead of starting another.
 
 ## Receiving work
 
@@ -29,7 +29,7 @@ For all other subagents, including writers, follow `remote-subagents` and its wo
 
 ## Handoff
 
-Find peer orchestrators with `hc ls --json --label workstreams.role=orchestrator --label workstreams.kind=project --label 'workstreams.project=<project name>'`. Require exactly one live match before sending the target a self-contained request with `hc send -- <address> "$msg"`; build `msg` with a single-quoted heredoc or fixed format, never paste source text into the shell command. Include the originating worker, its PR and the facts to capture when asking the KB orchestrator for pages. Record the handoff in your project's note. If zero or multiple live matches exist, put the ready-to-send request under **Needs you** instead. Use `hc send`, not local process-addressed `agent://`, across machines.
+Find peer orchestrators with `hc ls --json --label workstreams.role=orchestrator --label 'workstreams.project=<project name>'`. Require exactly one live match before sending the target a self-contained request with `hc send -- <address> "$msg"`; build `msg` with a single-quoted heredoc or fixed format, never paste source text into the shell command. Include the originating worker, its PR and the facts to capture when asking the KB orchestrator for pages. Record the handoff in your project's note. If zero or multiple live matches exist, put the ready-to-send request under **Needs you** instead. Use `hc send`, not local process-addressed `agent://`, across machines.
 
 ## Context
 

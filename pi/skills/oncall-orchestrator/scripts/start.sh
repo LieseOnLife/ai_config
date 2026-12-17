@@ -17,10 +17,19 @@ fi
 if ! jq -e --argjson now "$now" --argjson wrapped "$wrapped" '.roles | type == "object" and any(to_entries[]; . as $role | .value.confirmed == true and (.value.start | type == "number") and (.value.end | type == "number") and .value.start <= $now and $now < .value.end and (($wrapped.roles // [] | index($role.key)) == null or .value.start > $wrapped.at))' "$state/window.json" >/dev/null; then
   exit 0
 fi
-if ! listing=$(hc ls --json --label workstreams.kind=oncall </dev/null); then
+find_existing() {
+  local listing existing
+  listing=$(hc ls --json --label workstreams.kind=oncall </dev/null) || return 1
+  existing=$(jq -er '[.terminals[] | select(.state == "live") | .address] | .[0] // ""' <<<"$listing") || return 1
+  if [[ -z "$existing" ]]; then
+    listing=$(hc ls --json --label workstreams.role=orchestrator --label workstreams.project=Oncall </dev/null) || return 1
+    existing=$(jq -er '[.terminals[] | select(.state == "live") | .address] | .[0] // ""' <<<"$listing") || return 1
+  fi
+  printf '%s\n' "$existing"
+}
+if ! existing=$(find_existing); then
   echo 'Oncall: cannot check Herdr; start skipped' >&2; exit 1
 fi
-existing=$(jq -r '[.terminals[] | select(.state == "live") | .address] | .[0] // empty' <<<"$listing")
 if [[ -n "$existing" ]]; then echo "Oncall already live: $existing"; exit 0; fi
 [[ -r "$HOME/.omp/agent/orchestrator.yml" ]] || { echo 'Oncall: orchestrator config is not readable' >&2; exit 1; }
 if (( dry )); then echo 'would start Oncall orchestrator'; exit 0; fi
@@ -31,10 +40,9 @@ find "$lock" -maxdepth 0 -type d -mmin +10 -exec rmdir {} \; 2>/dev/null
 if ! mkdir "$lock" 2>/dev/null; then echo "Oncall start already guarded: $lock"; exit 0; fi
 trap 'rmdir "$lock" 2>/dev/null || true' EXIT
 # Recheck under the common morning/supervisor lock.
-if ! listing=$(hc ls --json --label workstreams.kind=oncall </dev/null); then
+if ! existing=$(find_existing); then
   echo 'Oncall: cannot recheck Herdr; start skipped' >&2; exit 1
 fi
-existing=$(jq -r '[.terminals[] | select(.state == "live") | .address] | .[0] // empty' <<<"$listing")
 if [[ -n "$existing" ]]; then echo "Oncall already live: $existing"; exit 0; fi
 space=$(jq -r '.space // "Oncall"' "$state/window.json")
 brief=$HOME/.local/state/split/oncall-orchestrator.md
