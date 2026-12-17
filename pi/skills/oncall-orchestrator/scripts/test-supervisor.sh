@@ -39,7 +39,7 @@ printf '%s\n' check >>"$ONCALL_TEST_ROOT/checks"
 jq -nc --argjson start "$((now - 60))" --argjson end "$((now + 600))" --argjson confirmed "${ONCALL_TEST_CONFIRMED:-true}" '{space:"Oncall",roles:{ih:{confirmed:$confirmed,start:$start,end:$end},primary:{confirmed:false,start:$start,end:$end}}}' >"$ONCALL_STATE_DIR/window.json"
 ROLE
 cat >"$tmp/clock" <<'DATE'
-date() { case "$*" in +%u) echo 3;; +%H) echo 12;; *) command date "$@";; esac; }
+date() { case "$*" in +%u) echo "${ONCALL_TEST_DAY:-3}";; +%H) echo "${ONCALL_TEST_HOUR:-12}";; *) command date "$@";; esac; }
 DATE
 export BASH_ENV="$tmp/clock"
 chmod +x "$tmp/bin/hc" "$tmp/bin/open-tab" "$tmp/bin/workspaces" "$tmp/bin/role-check"
@@ -76,8 +76,26 @@ bash "$supervisor" >/dev/null || fail 'startup without morning'
 rm "$tmp/live" "$ONCALL_STATE_DIR/window.json"
 bash "$supervisor" >/dev/null || fail 'rate-limited lookup'
 [[ ! -f "$tmp/live" && $(wc -l <"$tmp/checks" | tr -d ' ') == 1 ]] || fail 'lookup was not rate-limited'
+# Weekend and late-evening checks run within the daily window; outside it they wait.
+for day in 6 7; do
+  for hour in 07 21; do
+    rm -f "$tmp/live" "$ONCALL_STATE_DIR/window.json" "$AGENT_SUPERVISOR_STATE/oncall-role-check"
+    before_checks=$(wc -l <"$tmp/checks" | tr -d ' ')
+    ONCALL_TEST_DAY=$day ONCALL_TEST_HOUR=$hour bash "$supervisor" >/dev/null || fail 'weekend role lookup'
+    [[ $(wc -l <"$tmp/checks" | tr -d ' ') == $((before_checks + 1)) ]] || fail 'weekend role lookup missing'
+    rm -f "$tmp/live" "$ONCALL_STATE_DIR/window.json"
+    ONCALL_TEST_DAY=$day ONCALL_TEST_HOUR=$hour bash "$supervisor" >/dev/null || fail 'weekend rate limit'
+    [[ $(wc -l <"$tmp/checks" | tr -d ' ') == $((before_checks + 1)) ]] || fail 'weekend lookup not rate-limited'
+  done
+done
+for hour in 06 22; do
+  rm -f "$ONCALL_STATE_DIR/window.json" "$AGENT_SUPERVISOR_STATE/oncall-role-check"
+  before_checks=$(wc -l <"$tmp/checks" | tr -d ' ')
+  ONCALL_TEST_HOUR=$hour bash "$supervisor" >/dev/null || fail 'outside role-check hours'
+  [[ $(wc -l <"$tmp/checks" | tr -d ' ') == "$before_checks" ]] || fail 'lookup outside role-check hours'
+done
 # Off-role result cannot launch; stale off-role windows do not cause lookups.
-rm "$AGENT_SUPERVISOR_STATE/oncall-role-check"
+rm -f "$AGENT_SUPERVISOR_STATE/oncall-role-check"
 ONCALL_TEST_CONFIRMED=false bash "$supervisor" >/dev/null || fail 'off-role lookup'
 [[ ! -f "$tmp/live" ]] || fail 'off-role launched'
 rm "$AGENT_SUPERVISOR_STATE/oncall-role-check"
