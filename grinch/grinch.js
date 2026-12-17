@@ -38,5 +38,10 @@ module.exports = {
       match: (url) => url.hostname === "github.com" && /^\/lieseonlife(\/|$)/i.test(url.pathname),
       open: { name: "Google Chrome", profile: "Your Chrome" },
     },
+    {
+      // Discord (app, invite links, CDN/media) goes to the personal profile.
+      match: domain("discord.com", "discord.gg", "discordapp.com", "discordapp.net"),
+      open: { name: "Google Chrome", profile: "Your Chrome" },
+    },
   ],
 };
