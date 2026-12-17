@@ -34,7 +34,11 @@ case $1 in
     fi
     echo t1 ;;
   ls)
-    if [[ -f $FAKE_LOG.live ]]; then jq -nc --arg name "$(cat "$FAKE_LOG.live")" '{terminals:[{name:$name,state:"live"}]}'; else echo '{"terminals":[]}'; fi ;;
+    [[ ${FAKE_HC_DOWN:-0} != 1 ]] || exit 1
+    if [[ -f $FAKE_LOG.live ]]; then echo '{"terminals":[{"address":"t1","agent":"omp","cwd":"/tmp","state":"live","status":"working","turn":1,"where":"capture"}]}'; else echo '{"terminals":[]}'; fi ;;
+  get)
+    [[ ${FAKE_HC_DOWN:-0} != 1 ]] || exit 1
+    if [[ -f $FAKE_LOG.live && $(cat "$FAKE_LOG.live") == "$2" ]]; then echo '{"address":"t1","state":"live"}'; else exit 1; fi ;;
   exec)
     shift 3
     if [[ ${FAIL_REMOVE:-0} == 1 && $* == *'rm --'* ]]; then exit 1; fi
@@ -114,6 +118,7 @@ printf 'rewritten untrusted brief\n' >"$FAKE_REMOTE/queue/$id.md"
 [[ $("$capture" status) == "$id"$'\t''failed: run never journaled' ]] || fail 'lost run not visible in status'
 FAKE_TRACK_LIVE=1 "$capture" relaunch "$id" >/dev/null || fail 'relaunch of unjournaled run'
 [[ $(grep -c '^RUN$' "$FAKE_LOG") == 2 ]] || fail 'relaunch did not start'
+[[ $("$capture" status) == "$id"$'\t''pending: running' ]] || fail 'live run reported failed'
 "$capture" relaunch "$id" >/dev/null || fail 'repeat relaunch'
 [[ $(grep -c '^RUN$' "$FAKE_LOG") == 2 ]] || fail 'live relaunch duplicated'
 mkdir -p "$CAPTURE_STATE_DIR/journal"
@@ -122,6 +127,20 @@ rm "$FAKE_LOG.live"
 "$capture" relaunch "$id" >/dev/null || fail 'journaled relaunch'
 [[ $(grep -c '^RUN$' "$FAKE_LOG") == 2 ]] || fail 'journaled capture relaunched'
 [[ $("$capture" status) == "$id"$'\t''journaled' ]] || fail 'journaled status'
+merged='capture-20261217-120002-a1b2c3d4'
+printf '%s\n' 'duplicate brief' >"$CAPTURE_STATE_DIR/accepted/$merged.md"
+"$capture" locked -- "$capture" record-merge "$merged" "$id" || fail 'duplicate merge journal'
+jq -e --arg into "$id" '.state == "merged" and .into == $into' "$CAPTURE_STATE_DIR/journal/$merged.json" >/dev/null || fail 'merged journal contents'
+"$capture" status | grep -Fx "$merged"$'\t''journaled' >/dev/null || fail 'merged duplicate not accounted for'
+"$capture" relaunch "$merged" >/dev/null || fail 'merged relaunch'
+[[ $(grep -c '^RUN$' "$FAKE_LOG") == 2 ]] || fail 'merged capture relaunched'
+"$capture" locked -- "$capture" record-merge "$merged" "$id" || fail 'repeat merge journal'
+if "$capture" record-merge "$merged" "$id" >/dev/null 2>&1; then fail 'merge without lock accepted'; fi
+probe='capture-20261217-120003-a1b2c3d4'
+printf '%s\n' 'pending brief' >"$CAPTURE_STATE_DIR/accepted/$probe.md"
+if FAKE_HC_DOWN=1 "$capture" status >"$root/down-status" 2>/dev/null; then fail 'unavailable Herdr reported success'; fi
+grep -Fx "$probe"$'\t''unknown: cannot check run' "$root/down-status" >/dev/null || fail 'unavailable Herdr reported failed'
+rm "$CAPTURE_STATE_DIR/accepted/$probe.md"
 pass 'durable drain accounting, lost-run recovery and idempotent relaunch'
 
 # A previous version may have removed the remote entry with only a marker and local brief.

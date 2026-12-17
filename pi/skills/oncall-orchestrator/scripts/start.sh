@@ -21,16 +21,16 @@ find_existing() {
   local listing existing
   listing=$(hc ls --json --label workstreams.kind=oncall </dev/null) || return 1
   existing=$(jq -er '[.terminals[] | select(.state == "live") | .address] | .[0] // ""' <<<"$listing") || return 1
-  if [[ -z "$existing" ]]; then
-    listing=$(hc ls --json --label workstreams.role=orchestrator --label workstreams.project=Oncall </dev/null) || return 1
-    existing=$(jq -er '[.terminals[] | select(.state == "live") | .address] | .[0] // ""' <<<"$listing") || return 1
-  fi
-  printf '%s\n' "$existing"
+  if [[ -n "$existing" ]]; then printf 'oncall:%s\n' "$existing"; return; fi
+  listing=$(hc ls --json --label workstreams.role=orchestrator --label workstreams.project=Oncall </dev/null) || return 1
+  existing=$(jq -er '[.terminals[] | select(.state == "live") | .address] | .[0] // ""' <<<"$listing") || return 1
+  if [[ -n "$existing" ]]; then printf 'project:%s\n' "$existing"; fi
 }
 if ! existing=$(find_existing); then
   echo 'Oncall: cannot check Herdr; start skipped' >&2; exit 1
 fi
-if [[ -n "$existing" ]]; then echo "Oncall already live: $existing"; exit 0; fi
+if [[ "$existing" == project:* ]]; then echo "Oncall project slot held by non-Oncall orchestrator ${existing#project:}" >&2; exit 1; fi
+if [[ -n "$existing" ]]; then echo "Oncall already live: ${existing#oncall:}"; exit 0; fi
 [[ -r "$HOME/.omp/agent/orchestrator.yml" ]] || { echo 'Oncall: orchestrator config is not readable' >&2; exit 1; }
 if (( dry )); then echo 'would start Oncall orchestrator'; exit 0; fi
 mkdir -p "$state" "$HOME/.local/state/split" || exit 1
@@ -43,7 +43,8 @@ trap 'rmdir "$lock" 2>/dev/null || true' EXIT
 if ! existing=$(find_existing); then
   echo 'Oncall: cannot recheck Herdr; start skipped' >&2; exit 1
 fi
-if [[ -n "$existing" ]]; then echo "Oncall already live: $existing"; exit 0; fi
+if [[ "$existing" == project:* ]]; then echo "Oncall project slot held by non-Oncall orchestrator ${existing#project:}" >&2; exit 1; fi
+if [[ -n "$existing" ]]; then echo "Oncall already live: ${existing#oncall:}"; exit 0; fi
 space=$(jq -r '.space // "Oncall"' "$state/window.json")
 brief=$HOME/.local/state/split/oncall-orchestrator.md
 cat >"$brief" <<EOF

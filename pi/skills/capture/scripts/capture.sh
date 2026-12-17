@@ -7,7 +7,7 @@ PATH="$PATH:/opt/homebrew/bin:/opt/dogbrew/bin:/opt/dogbrew/shims/bin:$HOME/.loc
 export PATH
 
 usage() {
-  echo 'usage: capture.sh add --words <file> --session <id> --context <file> | drain | status | relaunch <id> | protected <path>... | locked -- <command> [args...]' >&2
+  echo 'usage: capture.sh add --words <file> --session <id> --context <file> | drain | status | relaunch <id> | record-merge <id> <into> | protected <path>... | locked -- <command> [args...]' >&2
   exit 2
 }
 
@@ -199,8 +199,20 @@ drain() {
   return "$result"
 }
 
+capture_live() {
+  local info listing
+  if info=$("$hc" get "$1" --json </dev/null 2>/dev/null); then
+    jq -er 'if .state == "live" then "yes" elif (.state | type) == "string" then "no" else error("missing terminal state") end' <<<"$info"
+  else
+    # A removed terminal is not found; distinguish it from an unavailable Herdr server.
+    listing=$("$hc" ls --json </dev/null) || return 1
+    jq -e '.terminals | type == "array"' <<<"$listing" >/dev/null || return 1
+    echo no
+  fi
+}
+
 status() {
-  local record slug journal marker
+  local record slug journal marker running result=0
   for record in "$state"/accepted/capture-*.md; do
     [[ -f $record && ! -L $record ]] || continue
     slug=${record##*/}; slug=${slug%.md}
@@ -209,7 +221,9 @@ status() {
     if [[ -f $journal ]]; then
       printf '%s\tjournaled\n' "$slug"
     else
-      printf '%s\tfailed: run never journaled\n' "$slug"
+      running=$(capture_live "$slug") || { printf '%s\tunknown: cannot check run\n' "$slug"; result=1; continue; }
+      if [[ $running == yes ]]; then printf '%s\tpending: running\n' "$slug"
+      else printf '%s\tfailed: run never journaled\n' "$slug"; fi
     fi
   done
   # An old acceptance marker without a surviving brief still needs attention.
@@ -218,13 +232,31 @@ status() {
     slug=${marker##*/}; slug=${slug%.accepted}
     [[ $slug =~ ^capture-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ ]] || continue
     if [[ ! -f $state/accepted/$slug.md && ! -f $state/journal/$slug.json ]]; then
-      printf '%s\tfailed: run never journaled; accepted brief unavailable\n' "$slug"
+      running=$(capture_live "$slug") || { printf '%s\tunknown: cannot check run\n' "$slug"; result=1; continue; }
+      if [[ $running == yes ]]; then printf '%s\tpending: running; accepted brief unavailable\n' "$slug"
+      else printf '%s\tfailed: run never journaled; accepted brief unavailable\n' "$slug"; fi
     fi
   done
+  return "$result"
+}
+
+record_merge() {
+  local slug=$1 into=$2 tmp journal
+  [[ ${CAPTURE_LOCK_HELD:-0} == 1 && $slug =~ ^capture-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ && $into =~ ^capture-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ && $slug != "$into" ]] || usage
+  mkdir -p "$state/journal" || return 1
+  journal=$state/journal/$slug.json
+  if [[ -e $journal ]]; then
+    jq -e --arg into "$into" '.state == "merged" and .into == $into' "$journal" >/dev/null
+    return $?
+  fi
+  tmp=$(mktemp "$state/journal/.merge.XXXXXX") || return 1
+  if ! jq -nc --arg into "$into" '{state:"merged",into:$into}' >"$tmp" || ! mv "$tmp" "$journal"; then
+    rm -f "$tmp"; return 1
+  fi
 }
 
 relaunch() {
-  local slug=$1 record listing running
+  local slug=$1 record running
   [[ $workspace != 1 && $slug =~ ^capture-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ ]] || usage
   record=$state/accepted/$slug.md
   [[ -f $record && ! -L $record ]] || { echo "capture.sh: no accepted record for $slug" >&2; return 1; }
@@ -239,8 +271,7 @@ relaunch() {
     return $?
   fi
   if [[ -f $state/journal/$slug.json ]]; then echo "$slug already journaled"; return 0; fi
-  listing=$("$hc" ls --json </dev/null) || { echo 'capture.sh: cannot check running captures' >&2; return 1; }
-  running=$(jq -er --arg name "$slug" 'if any(.terminals[]; .state == "live" and .name == $name) then "yes" else "no" end' <<<"$listing") || { echo 'capture.sh: invalid terminal listing' >&2; return 1; }
+  running=$(capture_live "$slug") || { echo 'capture.sh: cannot check running captures' >&2; return 1; }
   if [[ $running == yes ]]; then
     echo "$slug already running"; return 0
   fi
@@ -254,6 +285,7 @@ case ${1:-} in
   drain) [[ $# -eq 1 ]] || usage; drain ;;
   status) [[ $# -eq 1 ]] || usage; status ;;
   relaunch) [[ $# -eq 2 ]] || usage; relaunch "$2" ;;
+  record-merge) [[ $# -eq 3 ]] || usage; record_merge "$2" "$3" ;;
   protected) shift; [[ $# -gt 0 ]] || usage; protected "$@" ;;
   locked) shift; [[ ${1:-} == -- && $# -ge 2 ]] || usage; shift; locked "$@" ;;
   *) usage ;;
