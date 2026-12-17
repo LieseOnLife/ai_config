@@ -102,6 +102,8 @@ for want in --no-session --no-extensions -e "$root/live-ext/pi-models.ts" --only
   grep -Fx "ARG=$want" <<<"$iso" >/dev/null || fail "isolated run missing $want"
 done
 grep -q '^ARG=--cwd=.*/work$' <<<"$iso" || fail 'empty work dir'
+grep -q '^PWD=.*/work$' <<<"$iso" || fail 'launched outside the empty work dir (launch-cwd .env would load)'
+if CAPTURE_OMP_BIN=fake-omp "$capture" omp -- -p hi >/dev/null 2>&1; then fail 'relative omp accepted'; fi
 if CAPTURE_MODELS_EXTENSION="$root/missing.ts" "$capture" omp -- -p hi >/dev/null 2>&1; then fail 'missing provider accepted'; fi
 if CAPTURE_OMP_BIN="$root/nope" "$capture" omp -- -p hi >/dev/null 2>&1; then fail 'non-executable omp accepted'; fi
 grep -Fx -- 'read,edit,write,grep,bash,eval' "$FAKE_LOG.args" >/dev/null || fail 'limited tools'

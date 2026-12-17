@@ -57,7 +57,7 @@ locked() {
 resolve_omp() {
   local candidate help flag
   if [[ -n $omp ]]; then
-    [[ -f $omp && -x $omp ]] || { echo "capture: CAPTURE_OMP_BIN is not an executable file: $omp" >&2; return 1; }
+    [[ $omp == /* && -f $omp && -x $omp ]] || { echo "capture: CAPTURE_OMP_BIN must be an absolute executable file: $omp" >&2; return 1; }
     return 0
   fi
   for candidate in /opt/homebrew/bin/omp /opt/dogbrew/bin/omp /usr/local/bin/omp "$HOME/.local/bin/omp"; do
@@ -87,9 +87,13 @@ isolated_omp() {
     awk '/^(modelRoles|disabledProviders|bash):/ { keep = 1; print; next } keep && /^[^[:space:]#]/ { keep = 0 } keep' \
       "$live_config" >"$run/agent/config.yml" || { rm -rf "$run"; return 1; }
   fi
-  env -u OMP_PROFILE -u PI_PROFILE -u PI_CONFIG_FILES PI_CODING_AGENT_DIR="$run/agent" \
-    "$omp" --no-session --cwd="$run/work" --no-extensions -e "$provider" --only-mcp=__capture_none__ \
-    --no-rules --no-lsp "$@"
+  # Launch from the empty work dir too: dotenv files load from the process cwd before --cwd applies.
+  (
+    cd "$run/work" || exit 1
+    env -u OMP_PROFILE -u PI_PROFILE -u PI_CONFIG_FILES PI_CODING_AGENT_DIR="$run/agent" \
+      "$omp" --no-session --cwd="$run/work" --no-extensions -e "$provider" --only-mcp=__capture_none__ \
+      --no-rules --no-lsp "$@"
+  )
   rc=$?
   rm -rf "$run"
   return "$rc"
