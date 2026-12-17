@@ -21,3 +21,4 @@ stacked-prs
 decision-ledger
 kb-capture
 gpt-upgrade
+kb-refresh
