@@ -192,3 +192,4 @@ Call an advisor subagent (fresh-context read-only reviewer) in these circumstanc
 # Execution Style
 - Maximize parallelism — use subagents, background agents, and parallel tool calls whenever possible.
 - Prefer launching multiple independent agents in one message over sequential execution.
+- **On the laptop, subagents run on the workspaces.** An orchestrator on Saje's Mac starts each subagent and fan-out on a Datadog Workspace with the `remote-subagents` skill. The local `task` tool is for subagents that need the laptop (Obsidian vaults, prod, laptop-only logins) and for when no workspace can take the work. The skill has the rule for each case. On a workspace, use the `task` tool as usual.
