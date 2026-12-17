@@ -155,7 +155,10 @@ class GrinchTests(unittest.TestCase):
                "https://d-9067f50546.awsapps.com/start/#/?tab=accounts"]
         personal = ["https://github.com/LieseOnLife", "https://github.com/LieseOnLife/",
                     "https://github.com/LieseOnLife/ai_config/pull/18",
-                    "https://github.com/lieseonlife/ai_config/issues?q=is%3Aopen"]
+                    "https://github.com/lieseonlife/ai_config/issues?q=is%3Aopen",
+                    "https://discord.com/channels/@me", "https://discord.gg/abc123",
+                    "https://canary.discord.com/app", "https://cdn.discordapp.com/a.png",
+                    "https://media.discordapp.net/a.png"]
         commercial = ["https://datadoghq.com", "https://prod.dog", "https://vault.prod.dog",
                       "https://staging.dog", "https://ddbuild.io", "https://ci.ddbuild.io",
                       "https://github.com/DataDog", "https://github.com/ddoghq/cloud-inventory/pull/130",
@@ -166,7 +169,9 @@ class GrinchTests(unittest.TestCase):
                       "https://ddog-gov.com.example.com", "https://example.com/?next=fed.dog",
                       "https://awsapps.com", "https://console.aws.amazon.com",
                       "https://amazonaws-us-gov.com.example.com",
-                      "https://d-9067f50546.awsapps.com.example.com"]
+                      "https://d-9067f50546.awsapps.com.example.com",
+                      "https://notdiscord.com", "https://discord.com.example.com",
+                      "https://example.com/?next=discord.gg"]
         for url in gov + personal + commercial:
             with self.subTest(url=url):
                 output = self.command([GRINCH, "--test", url])
