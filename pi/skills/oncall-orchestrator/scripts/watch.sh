@@ -95,10 +95,10 @@ search_channel() {
     page=$((page + 1))
   done
 }
-# Search returns markdown, so a candidate's claimed root is not trusted until the
-# thread API independently confirms its timestamp in an unquoted metadata line.
-thread_check() {
-  local channel=$1 root=$2 ts=$3 owned=$4 page=0 token='' response messages all='' found=0
+# Verify all candidates for a root from the same independently fetched thread.
+thread_read() {
+  local channel=$1 root=$2 page=0 token='' response
+  : >"$tmp/thread-messages"
   while :; do
     (( thread_reads < 100 )) || return 3
     thread_reads=$((thread_reads + 1))
@@ -111,18 +111,15 @@ thread_check() {
     fi
     jq -e '.messages | type == "string"' <<<"$response" >/dev/null || return 2
     token=$(next_page "$response")
-    messages=$(jq -r '.messages' <<<"$response")
-    if printf '%s\n' "$messages" | grep -Fxq -- "Message TS: $ts"; then found=1; fi
-    (( found )) && [[ "$owned" == yes || "$channel" == C0A0P6WBZBP ]] && return 0
-    all+="$messages"$'\n'
+    jq -r '.messages' <<<"$response" >>"$tmp/thread-messages"
     [[ -n "$token" ]] || break
     page=$((page + 1))
   done
-  (( found )) || return 1
-  [[ "$owned" == yes || "$channel" == C0A0P6WBZBP ]] && return 0
+}
+thread_in_scope() {
   # Saje's root alone is not a reply; mentions may occur anywhere in the thread.
-  [[ "$all" == *'<@U01D2L9K04T'* || "$all" == *S08BU18JQ0J* || "$all" == *S09FU66CT6C* || "$all" == *:govcloud:* ]] && return 0
-  printf '%s\n' "$all" | awk '/=== THREAD REPLIES/ {replies=1} replies && /^From: / && /U01D2L9K04T/ {found=1} END {exit !found}'
+  grep -Eq '<@U01D2L9K04T|S08BU18JQ0J|S09FU66CT6C|:govcloud:' "$tmp/thread-messages" && return 0
+  awk '/=== THREAD REPLIES/ {replies=1} replies && /^From: / && /U01D2L9K04T/ {found=1} END {exit !found}' "$tmp/thread-messages"
 }
 fetch_jira() {
   local cutoff=$1 page=0 token='' response jql
@@ -170,7 +167,7 @@ advance() {
   doc=$(jq -c --arg s "$source" --arg v "$value" '.sources[$s] = $v' "$cursor") || return 1
   save_cursor "$doc"
 }
-worker_state() {
+worker_state_uncached() {
   local target=$1 info all
   if info=$(hc get "$target" --json </dev/null 2>/dev/null); then
     if jq -e '.state == "live" and .foreground.name == "omp"' <<<"$info" >/dev/null; then echo live
@@ -181,6 +178,14 @@ worker_state() {
   if [[ "$target" == */* ]] && ! hc exec --on "${target%%/*}" --timeout 30 true </dev/null >/dev/null 2>&1; then echo unreachable; return; fi
   if ! all=$(hc ls --all --json </dev/null 2>/dev/null); then echo unreachable; return; fi
   if jq -e --arg target "$target" 'any(.terminals[]; .address == $target and .state == "live")' <<<"$all" >/dev/null; then echo unreachable; else echo ended; fi
+}
+worker_state() {
+  local key
+  key=$(printf '%s' "$1" | shasum -a 256 | cut -d ' ' -f 1)
+  if [[ ! -f "$tmp/worker-cache/$key" ]]; then
+    worker_state_uncached "$1" >"$tmp/worker-cache/$key" || return 1
+  fi
+  cat "$tmp/worker-cache/$key"
 }
 status_scan() {
   local id target status seen rest state_name previous content count handled number line event doc key
@@ -265,7 +270,9 @@ deliver_pending() {
   return 0
 }
 
+mkdir -p "$tmp/worker-cache" || exit 1
 while :; do
+  rm -f "$tmp/worker-cache/"*
   (( dry )) || touch "$state/heartbeat" || exit 1
   jq -e '(.ts | tonumber) >= 0' "$cursor" >/dev/null || { echo 'invalid cursor' >&2; exit 2; }
   : >"$tmp/dry-events"
@@ -280,7 +287,9 @@ while :; do
   fi
   if (( ! dry )); then
     status_scan || exit 1
+    touch "$state/heartbeat" || exit 1
     deliver_pending; result=$?
+    touch "$state/heartbeat" || exit 1
     (( result == 2 )) && exit 0
     (( result == 0 )) || exit 1
   fi
@@ -294,27 +303,37 @@ while :; do
   for channel in C08MPTABY23 C0A0P6WBZBP; do
     search_channel "$channel" "$search_day" "$from" "$until" || { echo "Slack search failed for $channel; cursor unchanged" >&2; exit 1; }
   done
-  jq -sc '.[]' "$tmp/slack" >"$tmp/grouped"
   thread_reads=0; slack_complete=1
   rejected=$state/slack-retry.tsv
   if (( ! dry )) && [[ -f "$rejected" ]]; then
-    awk -F '\t' -v now="$until" '$2 > now' "$rejected" >"$state/.retry.$$.tmp" && mv "$state/.retry.$$.tmp" "$rejected" || exit 1
+    awk -F '\t' -v now="$until" -v from="$from" '($3 == "scope" && $4 > from) || ($3 != "scope" && $2 > now)' "$rejected" >"$state/.retry.$$.tmp" && mv "$state/.retry.$$.tmp" "$rejected" || exit 1
   fi
+  : >"$tmp/eligible"
   while IFS= read -r event; do
-    id=$(jq -r '.id' <<<"$event"); channel=$(jq -r '.channel' <<<"$event"); ts=$(jq -r '.ts' <<<"$event")
     event=$(jq -c '. + {eid:("slack:" + .channel + ":" + .id + ":" + .ts)}' <<<"$event")
     eid=$(jq -r '.eid' <<<"$event")
     if [[ -s "$events" ]] && jq -e --arg id "$eid" 'select(.eid == $id)' "$events" >/dev/null; then continue; fi
-    if [[ -s "$rejected" ]] && awk -F '\t' -v id="$eid" -v now="$until" '$1 == id && $2 > now {found=1} END {exit !found}' "$rejected"; then continue; fi
-    row=$(registry_row "$id"); owned=no; [[ -z "$row" ]] || owned=yes
-    thread_check "$channel" "$id" "$ts" "$owned"; result=$?
-    if (( result == 1 )); then
-      (( dry )) || printf '%s\t%s\n' "$eid" "$((until + 300))" >>"$rejected"
-      continue
-    elif (( result == 3 )); then slack_complete=0; break
+    if [[ -s "$rejected" ]] && awk -F '\t' -v id="$eid" -v now="$until" -v from="$from" '$1 == id && (($3 == "scope" && $4 > from) || ($3 != "scope" && $2 > now)) {found=1} END {exit !found}' "$rejected"; then continue; fi
+    printf '%s\n' "$event" >>"$tmp/eligible"
+  done <"$tmp/slack"
+  jq -sc 'group_by([.channel,.id])[]' "$tmp/eligible" >"$tmp/grouped"
+  while IFS= read -r group; do
+    id=$(jq -r '.[0].id' <<<"$group"); channel=$(jq -r '.[0].channel' <<<"$group")
+    thread_read "$channel" "$id"; result=$?
+    if (( result == 3 )); then slack_complete=0; break
     elif (( result != 0 )); then echo "Slack thread read failed: $id; cursor unchanged" >&2; exit 1
     fi
-    append_event "$event" || exit 1
+    row=$(registry_row "$id"); in_scope=yes
+    if [[ -z "$row" && "$channel" != C0A0P6WBZBP ]] && ! thread_in_scope; then in_scope=no; fi
+    while IFS= read -r event; do
+      ts=$(jq -r '.ts' <<<"$event"); eid=$(jq -r '.eid' <<<"$event")
+      if ! grep -Fxq -- "Message TS: $ts" "$tmp/thread-messages"; then
+        (( dry )) || printf '%s\t%s\tretry\t%s\n' "$eid" "$((until + 300))" "$ts" >>"$rejected"
+      elif [[ "$in_scope" == no ]]; then
+        (( dry )) || printf '%s\t0\tscope\t%s\n' "$eid" "$ts" >>"$rejected"
+      else append_event "$event" || exit 1
+      fi
+    done < <(jq -c '.[]' <<<"$group")
   done <"$tmp/grouped"
   if (( slack_complete )); then advance slack "$until" || exit 1; fi
   for source in jira pr; do
@@ -359,6 +378,7 @@ while :; do
     exit 0
   fi
   deliver_pending; result=$?
+  touch "$state/heartbeat" || exit 1
   (( result == 2 )) && exit 0
   (( result == 0 )) || exit 1
   (( once )) && exit 0

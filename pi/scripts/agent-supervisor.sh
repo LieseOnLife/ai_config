@@ -139,20 +139,22 @@ echo "$(date '+%F %T') pass$($dry && echo ' (dry run)')"
 if ! terminals=$(hc ls --json 2>/dev/null </dev/null); then
   say "hc ls failed; is the Herdr server running here?"; exit 1
 fi
-# Refresh stale role windows on the laptop at most once per two hours in business hours.
+# Refresh missing or ending role windows on the laptop at most once per two hours in business hours.
 oncall_state=${ONCALL_STATE_DIR:-$HOME/.local/state/oncall}
 oncall_check=${AGENT_SUPERVISOR_ONCALL_CHECK:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/role-check.sh}
 file_mtime() { stat -f '%m' "$1" 2>/dev/null || stat -c '%Y' "$1" 2>/dev/null; }
 if [[ $(uname) == Darwin && -x "$oncall_check" ]]; then
   weekday=$(date +%u); hour=$((10#$(date +%H)))
-  modified=0; [[ ! -f "$oncall_state/window.json" ]] || modified=$(file_mtime "$oncall_state/window.json")
   last_check=0; [[ ! -f "$STATE/oncall-role-check" ]] || read -r last_check <"$STATE/oncall-role-check"
-  if (( weekday <= 5 && hour >= 7 && hour < 19 && now - modified >= 7200 && now - last_check >= 7200 )); then
+  end_day=$(date -j -v+1d -v0H -v0M -v0S +%s 2>/dev/null || date -d 'tomorrow 00:00' +%s)
+  needs_check=false
+  if [[ ! -f "$oncall_state/window.json" ]] || jq -e --argjson end "$end_day" 'any(.roles[]; .confirmed == true and (.end | type == "number") and .end < $end)' "$oncall_state/window.json" >/dev/null; then needs_check=true; fi
+  if $needs_check && (( weekday <= 5 && hour >= 7 && hour < 19 && now - last_check >= 7200 )); then
     if $dry; then say 'would refresh Oncall roles'
     else
       printf '%s\n' "$now" >"$STATE/oncall-role-check"
-      if "$oncall_check"; then rm -f "$STATE/oncall-check-failed"; say 'Oncall roles refreshed'
-      else touch "$STATE/oncall-check-failed"; say 'Oncall role lookup failed'; status=1; fi
+      if "$oncall_check"; then say 'Oncall roles refreshed'
+      else say 'Oncall role lookup failed; retaining prior windows'; status=1; fi
     fi
   fi
 fi
@@ -164,7 +166,8 @@ if [[ $(uname) == Darwin ]]; then
   while IFS= read -r oncall_addr; do
     [[ -n "$oncall_addr" ]] || continue
     info=$(hc get "$oncall_addr" --json 2>/dev/null </dev/null) || continue
-    jq -e '.state == "live" and .foreground.name == "omp" and .labels["workstreams.kind"] == "oncall"' <<<"$info" >/dev/null || continue
+    jq -e '.state == "live" and .labels["workstreams.kind"] == "oncall"' <<<"$info" >/dev/null || continue
+    omp_idle "$info" || continue
     first_file=$STATE/oncall-first-${oncall_addr//\//_}
     first=$now; [[ ! -f "$first_file" ]] || read -r first <"$first_file"
     if [[ ! -f "$first_file" ]] && ! $dry; then printf '%s\n' "$now" >"$first_file"; fi
@@ -182,10 +185,7 @@ if [[ $(uname) == Darwin ]]; then
 fi
 # The same guarded launcher is used by /morning. It ignores missing or expired windows.
 oncall_start=${AGENT_SUPERVISOR_ONCALL_START:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/start.sh}
-if [[ -f "$STATE/oncall-check-failed" && -f "$oncall_state/window.json" && "$oncall_state/window.json" -nt "$STATE/oncall-check-failed" ]] && ! $dry; then
-  rm -f "$STATE/oncall-check-failed"
-fi
-if [[ -x "$oncall_start" && ! -f "$STATE/oncall-check-failed" ]]; then
+if [[ -x "$oncall_start" ]]; then
   if $dry; then "$oncall_start" --dry-run || status=1
   else "$oncall_start" || status=1
   fi

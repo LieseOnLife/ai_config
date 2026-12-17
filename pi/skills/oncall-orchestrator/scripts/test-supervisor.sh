@@ -15,7 +15,7 @@ cat >"$tmp/bin/hc" <<'HC'
 #!/usr/bin/env bash
 case "$1" in
   ls) if [[ -f "$ONCALL_TEST_ROOT/live" ]]; then echo '{"terminals":[{"address":"t1","state":"live","status":"idle","turn":0}]}'; else echo '{"terminals":[]}'; fi;;
-  get) echo '{"address":"t1","state":"live","foreground":{"name":"omp"},"labels":{"workstreams.role":"orchestrator","workstreams.kind":"oncall"}}';;
+  get) printf '{"address":"t1","state":"live","status":{"state":"%s"},"foreground":{"name":"omp"},"labels":{"workstreams.role":"orchestrator","workstreams.kind":"oncall"}}\n' "${ONCALL_TEST_STATUS:-idle}";;
   label) printf '%s\n' "$*" >>"$ONCALL_TEST_ROOT/labels";;
   send) [[ "$2" == -- ]] || exit 2; printf '%s\n' "$4" >>"$ONCALL_TEST_ROOT/nudges";;
   *) exit 1;;
@@ -35,6 +35,7 @@ cat >"$tmp/bin/role-check" <<'ROLE'
 #!/usr/bin/env bash
 now=$(date +%s)
 printf '%s\n' check >>"$ONCALL_TEST_ROOT/checks"
+[[ ${ONCALL_TEST_CHECK_FAIL:-0} != 1 ]] || exit 1
 jq -nc --argjson start "$((now - 60))" --argjson end "$((now + 600))" --argjson confirmed "${ONCALL_TEST_CONFIRMED:-true}" '{space:"Oncall",roles:{ih:{confirmed:$confirmed,start:$start,end:$end}}}' >"$ONCALL_STATE_DIR/window.json"
 ROLE
 cat >"$tmp/clock" <<'DATE'
@@ -69,24 +70,36 @@ touch -t "$(date -r "$((now - 1200))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/.start
 bash "$supervisor" >/dev/null || fail 'stale guard'
 [[ $(wc -l <"$tmp/launches" | tr -d ' ') == 2 && ! -e "$ONCALL_STATE_DIR/.start.lock" ]] || fail 'stale lock blocked the start'
 # Missing morning window triggers one lookup and launches; a repeated pass is rate-limited.
-rm -f "$tmp/live" "$ONCALL_STATE_DIR/window.json" "$AGENT_SUPERVISOR_STATE/oncall-role-check"
+rm -f "$tmp/live" "$tmp/checks" "$ONCALL_STATE_DIR/window.json" "$AGENT_SUPERVISOR_STATE/oncall-role-check"
 bash "$supervisor" >/dev/null || fail 'startup without morning'
 [[ -f "$tmp/live" && $(wc -l <"$tmp/checks" | tr -d ' ') == 1 ]] || fail 'role lookup did not launch'
 rm "$tmp/live" "$ONCALL_STATE_DIR/window.json"
 bash "$supervisor" >/dev/null || fail 'rate-limited lookup'
 [[ ! -f "$tmp/live" && $(wc -l <"$tmp/checks" | tr -d ' ') == 1 ]] || fail 'lookup was not rate-limited'
-# Off-role result cannot launch, then a stale window refresh recovers mid-role.
+# Off-role result cannot launch; stale off-role windows do not cause lookups.
 rm "$AGENT_SUPERVISOR_STATE/oncall-role-check"
 ONCALL_TEST_CONFIRMED=false bash "$supervisor" >/dev/null || fail 'off-role lookup'
 [[ ! -f "$tmp/live" ]] || fail 'off-role launched'
 rm "$AGENT_SUPERVISOR_STATE/oncall-role-check"
 touch -t "$(date -r "$((now - 8000))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/window.json"
+before_checks=$(wc -l <"$tmp/checks" | tr -d ' ')
+bash "$supervisor" >/dev/null || fail 'off-role stale window'
+[[ $(wc -l <"$tmp/checks" | tr -d ' ') == "$before_checks" ]] || fail 'off-role window caused lookup'
+# Expired confirmed roles are refreshed and allow mid-role recovery.
+window "$((now - 600))" "$((now - 1))" true
 bash "$supervisor" >/dev/null || fail 'mid-role recovery'
-[[ -f "$tmp/live" ]] || fail 'stale window did not recover'
+[[ -f "$tmp/live" ]] || fail 'expired role did not recover'
+# A failing lookup cannot prevent restart in an otherwise valid window.
+rm "$tmp/live" "$AGENT_SUPERVISOR_STATE/oncall-role-check"
+window "$((now - 60))" "$((now + 600))" true
+ONCALL_TEST_CHECK_FAIL=1 bash "$supervisor" >/dev/null 2>&1 || true
+[[ -f "$tmp/live" ]] || fail 'failed role check blocked valid restart'
 # A stale watcher in a live terminal receives one fixed nudge per hour.
 week=$(date -v-2d +%F)
 mkdir -p "$ONCALL_STATE_DIR/$week"
 touch -t "$(date -r "$((now - 1000))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/$week/heartbeat"
+ONCALL_TEST_STATUS=working bash "$supervisor" >/dev/null || fail 'busy heartbeat'
+[[ ! -f "$tmp/nudges" ]] || fail 'busy orchestrator was nudged'
 bash "$supervisor" >/dev/null || fail 'heartbeat nudge'
 bash "$supervisor" >/dev/null || fail 'heartbeat rate limit'
 [[ -f "$tmp/nudges" && $(wc -l <"$tmp/nudges" | tr -d ' ') == 1 ]] || fail 'stale watcher nudge not rate-limited'
@@ -101,12 +114,18 @@ mv "$HOME/.omp/agent/orchestrator.yml" "$HOME/.omp/agent/config.backup"
 if bash "$here/start.sh" >/dev/null 2>&1; then fail 'missing config accepted'; fi
 [[ ! -f "$tmp/live" ]] || fail 'missing config launched'
 mv "$HOME/.omp/agent/config.backup" "$HOME/.omp/agent/orchestrator.yml"
-# Exercise the actual headless role-check publisher with a stubbed model.
-cat >"$tmp/bin/omp" <<'OMP'
+# Exercise the actual role-check publisher with a stubbed schedule API.
+cat >"$tmp/bin/dd-auth" <<'DD'
 #!/usr/bin/env bash
-printf '%s\n' '{"space":"Oncall","roles":{"ih":{"confirmed":true,"start":1,"end":100},"itar":{"confirmed":false,"start":0,"end":0},"primary":{"confirmed":false,"start":0,"end":0}}}'
-OMP
-chmod +x "$tmp/bin/omp"
-ONCALL_STATE_DIR="$tmp/headless" bash "$here/role-check.sh" || fail 'headless role publisher'
-jq -e '.roles.ih.confirmed and .roles.ih.start == 1 and .roles.itar.confirmed == false' "$tmp/headless/window.json" >/dev/null || fail 'headless role window'
+[[ ${ONCALL_TEST_DD_FAIL:-0} != 1 ]] || exit 1
+printf '%s\n' '{"data":{"attributes":{"start":"2026-12-14T02:00:00Z","end":"2026-12-21T01:00:00Z"},"relationships":{"user":{"data":{"id":"a"}}}},"included":[{"id":"a","type":"users","attributes":{"email":"saje.liese@datadoghq.com"}}]}'
+DD
+chmod +x "$tmp/bin/dd-auth"
+mkdir "$tmp/headless"
+printf '%s\n' '{"space":"Oncall","roles":{"ih":{"confirmed":true,"start":1,"end":100},"itar":{"confirmed":true,"start":10,"end":100},"primary":{"confirmed":false,"start":10,"end":100}}}' >"$tmp/headless/window.json"
+ONCALL_STATE_DIR="$tmp/headless" bash "$here/role-check.sh" || fail 'role publisher'
+jq -e '.roles.ih.confirmed and .roles.ih.start == 1 and .roles.itar.confirmed and .roles.primary.confirmed' "$tmp/headless/window.json" >/dev/null || fail 'role merge or schedule lookup'
+cp "$tmp/headless/window.json" "$tmp/headless-before.json"
+if ONCALL_TEST_DD_FAIL=1 ONCALL_STATE_DIR="$tmp/headless" bash "$here/role-check.sh" >/dev/null 2>&1; then fail 'lookup failure accepted'; fi
+cmp -s "$tmp/headless-before.json" "$tmp/headless/window.json" || fail 'failed lookup changed window'
 echo 'PASS: active, labelled, existing, expired, unknown, dry-run, locks, role lookup, recovery, off-role, heartbeat, wrapped week, overlay and headless publisher'

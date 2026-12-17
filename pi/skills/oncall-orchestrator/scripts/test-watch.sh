@@ -12,7 +12,7 @@ printf '1797431000.000001\tdummy\t%s\t1797431400\n' "$tmp/status" >"$tmp/state/i
 cat >"$tmp/bin/hc" <<'HC'
 #!/usr/bin/env bash
 case "$1" in
-  get) case "${ONCALL_TEST_WORKER_STATE:-live}" in live) echo '{"state":"live","foreground":{"name":"omp"}}';; shell) echo '{"state":"live","foreground":{"name":"zsh"}}';; ended) echo '{"state":"finished"}';; unreachable) exit 1;; esac;;
+  get) [[ -z "${ONCALL_TEST_GETS:-}" ]] || printf '%s\n' "$2" >>"$ONCALL_TEST_GETS"; case "${ONCALL_TEST_WORKER_STATE:-live}" in live) echo '{"state":"live","foreground":{"name":"omp"}}';; shell) echo '{"state":"live","foreground":{"name":"zsh"}}';; ended) echo '{"state":"finished"}';; unreachable) exit 1;; esac;;
   send) [[ "$2" == -- ]] || exit 2; printf '%s\n' "$4" >>"$ONCALL_TEST_MESSAGES";;
   exec) exit 1;;
   *) exit 1;;
@@ -111,6 +111,14 @@ printf 'done: replacement\n' >"$tmp/replacement-status"
 ONCALL_TEST_WORKER_STATE=live bash "$here/watch.sh" --state-dir "$tmp/final-state" --once >/dev/null || fail 'replacement status scan'
 jq -e 'select(.kind == "status" and .text == "done: replacement")' "$tmp/final-state/events.jsonl" >/dev/null || fail 'replacement offset skipped'
 [[ -f "$tmp/final-state/heartbeat" ]] || fail 'watcher heartbeat missing'
+# Multiple held events for one unreachable worker share one liveness probe per pass.
+mkdir "$tmp/cache-state"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/cache-state/cursor.json"
+printf 'CLOUDA-7\tws/t1\t%s\t0\n' "$tmp/absent" >"$tmp/cache-state/items.tsv"
+jq -nc 'range(0;10) | {kind:"jira",id:"CLOUDA-7",ts:"1797431401",eid:("held:"+tostring)}' >"$tmp/cache-state/events.jsonl"
+printf '%s\n' '{"kind":"timer","id":"ready","eid":"ready"}' >>"$tmp/cache-state/events.jsonl"
+ONCALL_TEST_GETS="$tmp/gets" ONCALL_TEST_WORKER_STATE=unreachable bash "$here/watch.sh" --state-dir "$tmp/cache-state" --once >/dev/null || fail 'cached worker state'
+[[ $(wc -l <"$tmp/gets" | tr -d ' ') == 1 ]] || fail 'worker liveness checked once per event'
 # Previously unindexed activity is inside the overlap; events at until are included once.
 mkdir "$tmp/overlap-state" "$tmp/overlap-fixtures"
 fixed=$(date +%s); late=$((fixed - 400)); initial=$((fixed - 2000)); prior=$((fixed - 300))
@@ -131,5 +139,19 @@ jq -e -s --arg late "$late.000000" --arg now "$fixed.000000" 'any(.[]; .kind == 
 jq -r '.eid' "$tmp/overlap-state/events.jsonl" >"$tmp/overlap-state/acked.txt"
 bash "$here/watch.sh" --state-dir "$tmp/overlap-state" --once >/dev/null || fail 'overlap replay'
 [[ $(wc -l <"$tmp/overlap-state/events.jsonl" | tr -d ' ') == 3 ]] || fail 'overlap did not deduplicate'
+# More than 100 out-of-scope candidates in one root need one read, and stay cached past 300s.
+mkdir "$tmp/busy-state" "$tmp/busy-fixtures"
+jq -nc --arg ts "$initial" --arg day "$(date +%Y-%m-%d)" '{ts:$ts,timer:$day}' >"$tmp/busy-state/cursor.json"
+: >"$tmp/busy-state/items.tsv"
+jq -nc --argjson base "$initial" '{results:([range(1;121) as $i | ($base + 100 + $i | tostring) as $t | "### Result " + ($i|tostring) + " of 120\nMessage_ts: " + $t + ".000001\nPermalink: [link](https://slack/post?thread_ts=" + ($base|tostring) + ".000001)\nText: unrelated"] | join("\n")),pagination_info:"No more results"}' >"$tmp/busy-fixtures/slack-C08MPTABY23.json"
+jq -nc --argjson base "$initial" '{messages:([range(1;121) | "Message TS: " + (($base + 100 + .)|tostring) + ".000001\n> unrelated"] | join("\n")),pagination_info:"No more messages"}' >"$tmp/busy-fixtures/thread-C08MPTABY23-$initial.000001.json"
+printf '%s\n' '{"results":"","pagination_info":"No more results"}' >"$tmp/busy-fixtures/slack-C0A0P6WBZBP.json"
+printf '%s\n' '{"data":{"issues":[],"isLast":true}}' >"$tmp/busy-fixtures/jira.json"
+printf '%s\n' '[]' >"$tmp/busy-fixtures/prs.json"
+ONCALL_WATCH_FIXTURES="$tmp/busy-fixtures" bash "$here/watch.sh" --state-dir "$tmp/busy-state" --once >/dev/null || fail 'busy thread scan'
+jq -e --arg ts "$fixed" '.sources.slack == $ts' "$tmp/busy-state/cursor.json" >/dev/null || fail 'busy thread stalled cursor'
+[[ $(wc -l <"$tmp/busy-state/slack-retry.tsv" | tr -d ' ') == 120 ]] || fail 'out-of-scope candidates not retained'
+rm "$tmp/busy-fixtures/thread-C08MPTABY23-$initial.000001.json"
+ONCALL_FIXED_TIME=$((fixed + 600)) ONCALL_WATCH_FIXTURES="$tmp/busy-fixtures" bash "$here/watch.sh" --state-dir "$tmp/busy-state" --once >/dev/null || fail 'out-of-scope cache expired after 300s'
 unset BASH_ENV ONCALL_FIXED_TIME
 printf '%s\n' 'PASS: paging, top-level metadata, safe routing, held queue, status aliases, ended/replacement status, shell safety, heartbeat, overlap and half-open boundaries'
