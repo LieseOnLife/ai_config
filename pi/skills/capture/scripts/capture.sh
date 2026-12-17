@@ -5,6 +5,8 @@ set -uo pipefail
 umask 077
 PATH="$PATH:/opt/homebrew/bin:/opt/dogbrew/bin:/opt/dogbrew/shims/bin:$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
 export PATH
+# Absolute, so `hc run --cwd` children and lock wrappers re-enter this exact script.
+self=$(cd "$(dirname -- "$0")" && pwd -P)/${0##*/}
 
 usage() {
   echo 'usage: capture.sh add --words <file> --session <id> --context <file> | drain | status | relaunch <id> | record-merge <id> <into> | protected <path>... | locked -- <command> [args...] | omp -- <omp args...>' >&2
@@ -30,6 +32,7 @@ protected() {
   for path in "$@"; do
     case "/$path" in
       */AGENTS.md|*/CLAUDE.md|*/skills/capture/*|*/skills/evening/*|*/skills/orchestrator/*|*/skills/oncall-orchestrator/*|*/skills/kb-capture/*|*/scripts/*|*/extensions/*|*/hooks/*|*.sh|*.bash|*.zsh|*.py|*.pl|*.rb|*.js|*.mjs|*.ts) return 0 ;;
+      */models.json|*/models.yml|*/models.yaml|*/config.yml|*/config.yaml|*/mcp.json|*/.mcp.json|*/settings.json) return 0 ;;
     esac
     [[ -L $path || ( -f $path && -x $path ) ]] && return 0
   done
@@ -49,31 +52,47 @@ locked() {
   ' "$state/skills.lock" "$@"
 }
 
-# Herdr's PATH can put an older omp first (e.g. ~/.local/bin); pick the first one with the isolation flags.
+# Herdr's PATH can put an older omp first (e.g. ~/.local/bin). Only fixed install paths are probed,
+# and the binary must support every isolation flag the run relies on.
 resolve_omp() {
-  local candidate
-  [[ -z $omp ]] || return 0
-  for candidate in /opt/homebrew/bin/omp "$(command -v omp)" "$HOME/.local/bin/omp"; do
-    [[ -x $candidate ]] && "$candidate" --help 2>/dev/null | grep -q -- '--no-context-files' && { omp=$candidate; return 0; }
+  local candidate help flag
+  if [[ -n $omp ]]; then
+    [[ -f $omp && -x $omp ]] || { echo "capture: CAPTURE_OMP_BIN is not an executable file: $omp" >&2; return 1; }
+    return 0
+  fi
+  for candidate in /opt/homebrew/bin/omp /opt/dogbrew/bin/omp /usr/local/bin/omp "$HOME/.local/bin/omp"; do
+    [[ -f $candidate && -x $candidate ]] || continue
+    help=$("$candidate" --help 2>/dev/null) || continue
+    for flag in --no-context-files --skill= --no-rules --no-lsp --no-extensions --only-mcp= --cwd=; do
+      [[ $help == *"$flag"* ]] || continue 2
+    done
+    omp=$candidate; return 0
   done
-  echo 'capture: no omp with --no-context-files and --skill found' >&2
+  echo 'capture: no omp at a fixed install path supports the isolation flags' >&2
   return 1
 }
 
-# `--no-tools` also drops the extension that registers Saje's gateway models, so isolation comes
-# from a private agent dir instead: its only extension is the model provider and it has no MCP
-# config, so the run sees no Slack/Jira/Gmail tools and none of the laptop's other extensions.
+# `--no-tools` also drops the extension that registers Saje's gateway models, so isolation comes from
+# a fresh private agent dir (no MCP config, no extensions, no hooks), `--no-extensions` plus the one
+# provider file, no MCP servers from any source, no rules, no LSP, and an empty working directory.
 isolated_omp() {
-  local agent=$state/omp-agent provider=${CAPTURE_MODELS_EXTENSION:-$HOME/.omp/agent/extensions/pi-models.ts}
-  local live_config=${CAPTURE_LIVE_OMP_CONFIG:-$HOME/.omp/agent/config.yml}
+  local provider=${CAPTURE_MODELS_EXTENSION:-$HOME/.omp/agent/extensions/pi-models.ts}
+  local live_config=${CAPTURE_LIVE_OMP_CONFIG:-$HOME/.omp/agent/config.yml} run rc
   resolve_omp || return 1
-  mkdir -p "$agent/extensions" || return 1
-  [[ ! -f $provider ]] || ln -sfn "$provider" "$agent/extensions/${provider##*/}" || return 1
+  [[ $provider == /* && -f $provider && ! -L $provider ]] || { echo "capture: model provider extension missing: $provider" >&2; return 1; }
+  run=$(mktemp -d "${TMPDIR:-/tmp}/capture-omp.XXXXXX") || return 1
+  mkdir -p "$run/agent" "$run/work" || { rm -rf "$run"; return 1; }
   if [[ -f $live_config ]]; then
-    awk '/^modelRoles:/ { keep = 1; print; next } keep && /^[^[:space:]#]/ { keep = 0 } keep' "$live_config" >"$agent/config.yml.tmp" \
-      && mv "$agent/config.yml.tmp" "$agent/config.yml" || return 1
+    # Model roles, plus the safety settings that must survive isolation (Bedrock off, merge denied).
+    awk '/^(modelRoles|disabledProviders|bash):/ { keep = 1; print; next } keep && /^[^[:space:]#]/ { keep = 0 } keep' \
+      "$live_config" >"$run/agent/config.yml" || { rm -rf "$run"; return 1; }
   fi
-  PI_CODING_AGENT_DIR=$agent exec "$omp" --no-session "$@"
+  env -u OMP_PROFILE -u PI_PROFILE -u PI_CONFIG_FILES PI_CODING_AGENT_DIR="$run/agent" \
+    "$omp" --no-session --cwd="$run/work" --no-extensions -e "$provider" --only-mcp=__capture_none__ \
+    --no-rules --no-lsp "$@"
+  rc=$?
+  rm -rf "$run"
+  return "$rc"
 }
 
 start() {
@@ -96,7 +115,7 @@ start() {
       $ENV{CAPTURE_LOCK_HELD} = 1;
       system @ARGV;
       exit($? == -1 ? 1 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
-    ' "$state/skills.lock" "$brief.log" "$0" omp -- --tools read,edit,write,grep,bash,eval \
+    ' "$state/skills.lock" "$brief.log" "$self" omp -- --tools read,edit,write,grep,bash,eval \
     --no-context-files --no-skills --skill "$skills/capture/SKILL.md" -p "@$brief"
 }
 
@@ -150,7 +169,7 @@ drain() {
       flock $fh, LOCK_EX or die "capture drain lock: $!\n";
       system @ARGV;
       exit($? == -1 ? 1 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
-    ' "$state/drain.lock" "$0" drain
+    ' "$state/drain.lock" "$self" drain
     return $?
   fi
   # Older drains left an acceptance marker and local brief outside accepted/.
@@ -295,7 +314,7 @@ relaunch() {
       flock $fh, LOCK_EX or die "capture drain lock: $!\n";
       system @ARGV;
       exit($? == -1 ? 1 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
-    ' "$state/drain.lock" "$0" relaunch "$slug"
+    ' "$state/drain.lock" "$self" relaunch "$slug"
     return $?
   fi
   if [[ -f $state/journal/$slug.json ]]; then echo "$slug already journaled"; return 0; fi

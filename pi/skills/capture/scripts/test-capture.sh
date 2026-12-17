@@ -15,7 +15,14 @@ trap cleanup EXIT
 mkdir -p "$root/bin" "$root/remote/queue" "$root/laptop" "$root/home"
 export HOME=$root/home CAPTURE_STATE_DIR=$root/laptop CAPTURE_WORKSPACE=0
 export CAPTURE_REMOTE_QUEUE=queue FAKE_REMOTE=$root/remote FAKE_LOG=$root/hc.log
-export PATH="$root/bin:$PATH" CAPTURE_HC_BIN=$root/bin/hc CAPTURE_OMP_BIN=omp
+export PATH="$root/bin:$PATH" CAPTURE_HC_BIN=$root/bin/hc CAPTURE_OMP_BIN=$root/bin/fake-omp
+cat >"$root/bin/fake-omp" <<'OMP'
+#!/usr/bin/env bash
+printf 'AGENT=%s\nPROFILE=%s\nPWD=%s\n' "$PI_CODING_AGENT_DIR" "${OMP_PROFILE:-}" "$PWD"; printf 'ARG=%s\n' "$@"
+[[ ! -f $PI_CODING_AGENT_DIR/config.yml ]] || cp "$PI_CODING_AGENT_DIR/config.yml" "$FAKE_LOG.config"
+ls -A "$PI_CODING_AGENT_DIR" >"$FAKE_LOG.agent-ls"
+OMP
+chmod +x "$root/bin/fake-omp"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "PASS: $*"; }
@@ -79,21 +86,24 @@ grep -E '^When: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC$' "$brief" >/de
 grep -Fx -- '--cwd' "$FAKE_LOG.args" >/dev/null || fail 'missing cwd flag'
 grep -Fx -- "$CAPTURE_STATE_DIR" "$FAKE_LOG.args" >/dev/null || fail 'scratch cwd'
 grep -Fx -- 'omp' "$FAKE_LOG.args" >/dev/null || fail 'run not launched through the isolated omp wrapper'
-# The isolated wrapper: private agent dir holding only the model provider and model roles, no MCP config.
+# The isolated wrapper: fresh agent dir (removed after), model roles and safety settings only, one
+# explicit provider extension, no MCP from any source, no rules or LSP, empty cwd, no profile.
 mkdir -p "$root/live-ext"; printf '%s\n' '// provider' >"$root/live-ext/pi-models.ts"
-printf '%s\n' 'modelRoles:' '  default: gw/model' 'mcp:' '  x: 1' >"$root/live-config.yml"
-cat >"$root/bin/fake-omp" <<'OMP'
-#!/usr/bin/env bash
-printf 'AGENT=%s\n' "$PI_CODING_AGENT_DIR"; printf 'ARG=%s\n' "$@"
-OMP
-chmod +x "$root/bin/fake-omp"
-iso=$(CAPTURE_OMP_BIN="$root/bin/fake-omp" CAPTURE_MODELS_EXTENSION="$root/live-ext/pi-models.ts" CAPTURE_LIVE_OMP_CONFIG="$root/live-config.yml" "$capture" omp -- --tools read -p hi)
+printf '%s\n' 'modelRoles:' '  default: gw/model' 'mcp:' '  x: 1' 'disabledProviders:' '  - amazon-bedrock' 'bash:' '  patterns:' '    - match: "*gh pr merge*"' >"$root/live-config.yml"
+iso=$(OMP_PROFILE=leaky CAPTURE_MODELS_EXTENSION="$root/live-ext/pi-models.ts" CAPTURE_LIVE_OMP_CONFIG="$root/live-config.yml" "$capture" omp -- --tools read -p hi)
 agent_dir=$(sed -n 's/^AGENT=//p' <<<"$iso")
-[[ $agent_dir == "$CAPTURE_STATE_DIR/omp-agent" ]] || fail 'isolated agent dir'
-[[ -L $agent_dir/extensions/pi-models.ts && $(ls "$agent_dir/extensions") == pi-models.ts ]] || fail 'only the model provider extension'
-[[ ! -e $agent_dir/mcp.json ]] || fail 'isolated dir has MCP config'
-if ! grep -q '^  default: gw/model$' "$agent_dir/config.yml" || grep -q '^mcp:' "$agent_dir/config.yml"; then fail 'config keeps only model roles'; fi
-grep -Fx 'ARG=--no-session' <<<"$iso" >/dev/null || fail 'isolated run keeps a session'
+[[ -n $agent_dir && $agent_dir != "$CAPTURE_STATE_DIR"* && ! -e $agent_dir ]] || fail 'fresh agent dir outside state, removed after the run'
+[[ ! -s $FAKE_LOG.agent-ls || $(cat "$FAKE_LOG.agent-ls") == config.yml ]] || fail 'agent dir holds only config.yml'
+grep -q '^  default: gw/model$' "$FAKE_LOG.config" || fail 'model roles kept'
+if ! grep -q 'amazon-bedrock' "$FAKE_LOG.config" || ! grep -q 'gh pr merge' "$FAKE_LOG.config"; then fail 'safety settings kept'; fi
+if grep -q '^mcp:' "$FAKE_LOG.config"; then fail 'MCP settings copied'; fi
+[[ $(sed -n 's/^PROFILE=//p' <<<"$iso") == '' ]] || fail 'profile not cleared'
+for want in --no-session --no-extensions -e "$root/live-ext/pi-models.ts" --only-mcp=__capture_none__ --no-rules --no-lsp; do
+  grep -Fx "ARG=$want" <<<"$iso" >/dev/null || fail "isolated run missing $want"
+done
+grep -q '^ARG=--cwd=.*/work$' <<<"$iso" || fail 'empty work dir'
+if CAPTURE_MODELS_EXTENSION="$root/missing.ts" "$capture" omp -- -p hi >/dev/null 2>&1; then fail 'missing provider accepted'; fi
+if CAPTURE_OMP_BIN="$root/nope" "$capture" omp -- -p hi >/dev/null 2>&1; then fail 'non-executable omp accepted'; fi
 grep -Fx -- 'read,edit,write,grep,bash,eval' "$FAKE_LOG.args" >/dev/null || fail 'limited tools'
 grep -Fx -- '--no-context-files' "$FAKE_LOG.args" >/dev/null || fail 'context isolation'
 if "$capture" add --words "$root/words" --context "$root/context" --session $'abc\nSession: forged' >/dev/null 2>&1; then fail 'session newline accepted'; fi
