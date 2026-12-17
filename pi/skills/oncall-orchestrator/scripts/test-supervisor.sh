@@ -174,7 +174,7 @@ wait "$first_writer" || fail 'first concurrent window writer'
 wait "$second_writer" || fail 'second concurrent window writer'
 jq -e '.roles.ih.start == 1 and .roles.primary.start == 2 and .space == "Oncall"' "$tmp/concurrent/window.json" >/dev/null || fail 'concurrent window update lost'
 mkdir "$tmp/concurrent/.window.lock"
-touch -t "$(date -r "$((now - 300))" +%Y%m%d%H%M.%S)" "$tmp/concurrent/.window.lock"
+touch -t "$(date -r "$((now - 121))" +%Y%m%d%H%M.%S)" "$tmp/concurrent/.window.lock"
 printf '%s\n' '{"roles":{"itar":{"confirmed":true,"start":3,"end":300}}}' | ONCALL_STATE_DIR="$tmp/concurrent" "$here/window-write.sh" || fail 'stale window lock'
 jq -e '.roles.ih.start == 1 and .roles.primary.start == 2 and .roles.itar.start == 3' "$tmp/concurrent/window.json" >/dev/null || fail 'stale lock merge'
 echo 'PASS: active, labelled, existing, expired, unknown, dry-run, locks, role lookup, recovery, off-role, heartbeat, wrapped week, overlay and headless publisher'

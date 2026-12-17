@@ -18,7 +18,10 @@ jq -e 'type == "object" and (.roles | type == "object")' "$input" >/dev/null || 
 # A crashed writer's empty lock is stale after two minutes. Bound contention.
 for ((attempt=0; attempt<200; attempt++)); do
   if mkdir "$lock" 2>/dev/null; then held=1; break; fi
-  find "$lock" -maxdepth 0 -type d -mmin +2 -exec rmdir {} \; 2>/dev/null
+  modified=$(stat -f '%m' "$lock" 2>/dev/null) || modified=$(stat -c '%Y' "$lock" 2>/dev/null || true)
+  if [[ $modified =~ ^[0-9]+$ ]] && (( $(date +%s) - modified >= 120 )); then
+    rmdir "$lock" 2>/dev/null || true
+  fi
   sleep 0.1
 done
 if (( ! held )); then echo 'Oncall: window lock busy' >&2; exit 1; fi
