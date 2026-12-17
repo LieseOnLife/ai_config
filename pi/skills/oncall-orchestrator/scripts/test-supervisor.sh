@@ -164,6 +164,17 @@ jq -e '.roles.ih.confirmed and .roles.ih.start == 1 and .roles.itar.confirmed an
 cp "$tmp/headless/window.json" "$tmp/headless-before.json"
 if ONCALL_TEST_DD_FAIL=1 ONCALL_STATE_DIR="$tmp/headless" bash "$here/role-check.sh" >/dev/null 2>&1; then fail 'lookup failure accepted'; fi
 cmp -s "$tmp/headless-before.json" "$tmp/headless/window.json" || fail 'failed lookup changed window'
+# A successful handover clears an old confirmation without replacing another role.
+mkdir "$tmp/morning"
+jq -nc --argjson start "$((now - 60))" --argjson end "$((now + 600))" '{roles:{ih:{confirmed:true,start:$start,end:$end},primary:{confirmed:false,start:$start,end:$end}}}' >"$tmp/morning/window.json"
+jq -nc --argjson start "$((now - 60))" --argjson end "$((now + 600))" '{roles:{ih:{confirmed:false,start:$start,end:$end}}}' | ONCALL_STATE_DIR="$tmp/morning" "$here/window-write.sh" || fail 'handover window update'
+jq -e '.roles.ih.confirmed == false and .roles.primary.confirmed == false' "$tmp/morning/window.json" >/dev/null || fail 'handover confirmation remained active'
+[[ -z $(ONCALL_STATE_DIR="$tmp/morning" bash "$here/start.sh" --dry-run) ]] || fail 'handover restarted Oncall'
+# Refreshing a topic-only role with its first-confirmed time does not bypass wrapping.
+mkdir "$tmp/morning/$week"
+jq -nc --argjson at "$((now - 10))" '{at:$at,roles:["ih"]}' >"$tmp/morning/$week/wrapped"
+jq -nc --argjson start "$((now - 60))" --argjson end "$((now + 600))" '{roles:{ih:{confirmed:true,start:$start,end:$end}}}' | ONCALL_STATE_DIR="$tmp/morning" "$here/window-write.sh" || fail 'topic refresh'
+[[ -z $(ONCALL_STATE_DIR="$tmp/morning" bash "$here/start.sh" --dry-run) ]] || fail 'topic refresh bypassed wrap'
 # A dead lock holder releases the kernel lock; concurrent writers retain both roles.
 mkdir "$tmp/concurrent"
 printf '%s\n' '{"space":"Oncall","roles":{}}' >"$tmp/concurrent/window.json"
