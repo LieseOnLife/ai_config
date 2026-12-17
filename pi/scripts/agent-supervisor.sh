@@ -148,7 +148,8 @@ if [[ $(uname) == Darwin && -x "$oncall_check" ]]; then
   last_check=0; [[ ! -f "$STATE/oncall-role-check" ]] || read -r last_check <"$STATE/oncall-role-check"
   end_day=$(date -j -v+1d -v0H -v0M -v0S +%s 2>/dev/null || date -d 'tomorrow 00:00' +%s)
   needs_check=false
-  if [[ ! -f "$oncall_state/window.json" ]] || jq -e --argjson end "$end_day" 'any(.roles[]; .confirmed == true and (.end | type == "number") and .end < $end)' "$oncall_state/window.json" >/dev/null; then needs_check=true; fi
+  # Primary changes on its own schedule, so an ended Primary entry (confirmed or not) is refreshed too.
+  if [[ ! -f "$oncall_state/window.json" ]] || jq -e --argjson end "$end_day" --argjson now "$now" '(.roles.primary == null) or ((.roles.primary.end // 0) <= $now) or any(.roles[]; .confirmed == true and (.end | type == "number") and .end < $end)' "$oncall_state/window.json" >/dev/null; then needs_check=true; fi
   if $needs_check && (( weekday <= 5 && hour >= 7 && hour < 19 && now - last_check >= 7200 )); then
     if $dry; then say 'would refresh Oncall roles'
     else

@@ -36,7 +36,7 @@ cat >"$tmp/bin/role-check" <<'ROLE'
 now=$(date +%s)
 printf '%s\n' check >>"$ONCALL_TEST_ROOT/checks"
 [[ ${ONCALL_TEST_CHECK_FAIL:-0} != 1 ]] || exit 1
-jq -nc --argjson start "$((now - 60))" --argjson end "$((now + 600))" --argjson confirmed "${ONCALL_TEST_CONFIRMED:-true}" '{space:"Oncall",roles:{ih:{confirmed:$confirmed,start:$start,end:$end}}}' >"$ONCALL_STATE_DIR/window.json"
+jq -nc --argjson start "$((now - 60))" --argjson end "$((now + 600))" --argjson confirmed "${ONCALL_TEST_CONFIRMED:-true}" '{space:"Oncall",roles:{ih:{confirmed:$confirmed,start:$start,end:$end},primary:{confirmed:false,start:$start,end:$end}}}' >"$ONCALL_STATE_DIR/window.json"
 ROLE
 cat >"$tmp/clock" <<'DATE'
 date() { case "$*" in +%u) echo 3;; +%H) echo 12;; *) command date "$@";; esac; }
@@ -85,6 +85,11 @@ touch -t "$(date -r "$((now - 8000))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/window
 before_checks=$(wc -l <"$tmp/checks" | tr -d ' ')
 bash "$supervisor" >/dev/null || fail 'off-role stale window'
 [[ $(wc -l <"$tmp/checks" | tr -d ' ') == "$before_checks" ]] || fail 'off-role window caused lookup'
+# An ended Primary entry, even unconfirmed, is refreshed so a new Primary week starts without /morning.
+rm -f "$AGENT_SUPERVISOR_STATE/oncall-role-check"
+jq -nc --argjson end "$((now - 60))" '{space:"Oncall",roles:{primary:{confirmed:false,start:0,end:$end}}}' >"$ONCALL_STATE_DIR/window.json"
+bash "$supervisor" >/dev/null || fail 'ended primary lookup'
+[[ $(wc -l <"$tmp/checks" | tr -d ' ') == $((before_checks + 1)) ]] || fail 'ended unconfirmed Primary did not trigger a lookup'
 # Expired confirmed roles are refreshed and allow mid-role recovery.
 window "$((now - 600))" "$((now - 1))" true
 bash "$supervisor" >/dev/null || fail 'mid-role recovery'
