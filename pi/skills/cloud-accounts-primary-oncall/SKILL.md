@@ -88,10 +88,10 @@ For each ticket, determine the **cloud provider** using both methods:
 
 Format each ticket as:
 ```
-- [ ] [CLOUDA-XXXX](https://datadoghq.atlassian.net/browse/CLOUDA-XXXX) - [[👤First Last]] / {Team} - {status} {role tag} {priority}
+- [ ] [CLOUDA-XXXX](https://datadoghq.atlassian.net/browse/CLOUDA-XXXX) - [[👤First Last]] / {Team} - {status} 🤖 [{worker}](herdr://agent/{worker}) {role tag} {priority}
 ```
 
-When the requester is an individual person, link as `[[👤First Last]]`. When it's a team or org unit, use the team name as plain text.
+When the requester is an individual person, link as `[[👤First Last]]`. When it's a team or org unit, use the team name as plain text. In every item format, include the worker link only when assigned; `{worker}` is its local or machine-qualified terminal address.
 
 **Skip** any ticket that already has its own `[CLOUDA-XXXX](…)` task line in the doc. A key that only appears inside a Slack thread description doesn't count.
 
@@ -106,7 +106,7 @@ Without the label, the query returns the whole CAPA engineering backlog (sub-tas
 
 The summary carries the provider (`AWS quota: …`, `GCP quota: …`, `Azure quota: …`). Take `quota name`, `account name`, and `location` from the description bullets, because Azure summaries leave out the location. Request `description` in the query's `fields`. Most tickets are filed by `Robot Slack SRE` on behalf of Cloud Quota Manager (CQM), so name the quota and account instead of the reporter. Format:
 ```
-- [ ] [CAPA-XXXX](https://datadoghq.atlassian.net/browse/CAPA-XXXX) - `{quota}` on `{account}` ({location}) - {status} {role tag} {priority}
+- [ ] [CAPA-XXXX](https://datadoghq.atlassian.net/browse/CAPA-XXXX) - `{quota}` on `{account}` ({location}) - {status} 🤖 [{worker}](herdr://agent/{worker}) {role tag} {priority}
 ```
 
 If a human filed it, add ` - [[👤First Last]]` after `({location})`. If a human-filed ticket has no provider prefix or quota bullets, use Step 3a's provider logic and `{summary} - [[👤First Last]] - {status} {role tag} {priority}`.
