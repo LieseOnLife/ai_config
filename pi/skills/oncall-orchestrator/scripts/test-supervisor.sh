@@ -59,6 +59,10 @@ bash "$supervisor" >/dev/null || fail 'existing terminal'
 rm "$tmp/live"
 if out=$(ONCALL_TEST_PROJECT_LIVE=1 bash "$here/start.sh" 2>&1); then fail 'other-kind project accepted'; fi
 [[ "$out" == *'Oncall project slot held by non-Oncall orchestrator project1'* && ! -f "$tmp/live" ]] || fail 'different-kind conflict not reported'
+touch "$tmp/live"
+if out=$(ONCALL_TEST_PROJECT_LIVE=1 bash "$here/start.sh" 2>&1); then fail 'project conflict hidden by other Oncall terminal'; fi
+[[ "$out" == *'Oncall project slot held by non-Oncall orchestrator project1'* ]] || fail 'simultaneous project conflict not reported'
+rm "$tmp/live"
 if out=$(ONCALL_TEST_PROJECT_LIVE=1 bash "$supervisor" 2>&1); then fail 'supervisor accepted project conflict'; fi
 [[ "$out" == *'Oncall project slot held by non-Oncall orchestrator project1'* && ! -f "$tmp/live" ]] || fail 'supervisor omitted project conflict'
 window "$((now - 600))" "$((now - 60))" true

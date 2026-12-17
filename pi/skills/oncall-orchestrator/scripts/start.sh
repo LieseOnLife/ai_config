@@ -18,13 +18,14 @@ if ! jq -e --argjson now "$now" --argjson wrapped "$wrapped" '.roles | type == "
   exit 0
 fi
 find_existing() {
-  local listing existing
+  local listing oncall existing
   listing=$(hc ls --json --label workstreams.kind=oncall </dev/null) || return 1
-  existing=$(jq -er '[.terminals[] | select(.state == "live") | .address] | .[0] // ""' <<<"$listing") || return 1
-  if [[ -n "$existing" ]]; then printf 'oncall:%s\n' "$existing"; return; fi
+  oncall=$(jq -ec '[.terminals[] | select(.state == "live") | .address]' <<<"$listing") || return 1
   listing=$(hc ls --json --label workstreams.role=orchestrator --label workstreams.project=Oncall </dev/null) || return 1
-  existing=$(jq -er '[.terminals[] | select(.state == "live") | .address] | .[0] // ""' <<<"$listing") || return 1
-  if [[ -n "$existing" ]]; then printf 'project:%s\n' "$existing"; fi
+  existing=$(jq -er --argjson oncall "$oncall" '[.terminals[] | select(.state == "live" and (.address as $address | $oncall | index($address) == null)) | .address] | .[0] // ""' <<<"$listing") || return 1
+  if [[ -n "$existing" ]]; then printf 'project:%s\n' "$existing"; return; fi
+  existing=$(jq -r '.[0] // ""' <<<"$oncall") || return 1
+  if [[ -n "$existing" ]]; then printf 'oncall:%s\n' "$existing"; fi
 }
 if ! existing=$(find_existing); then
   echo 'Oncall: cannot check Herdr; start skipped' >&2; exit 1
