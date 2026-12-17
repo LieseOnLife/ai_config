@@ -19,6 +19,8 @@ if [[ -n "$existing" ]]; then echo "Oncall already live: $existing"; exit 0; fi
 if (( dry )); then echo 'would start Oncall orchestrator'; exit 0; fi
 mkdir -p "$state" "$HOME/.local/state/split" || exit 1
 lock=$state/.start.lock
+# A guard left by a crashed start would block every later start for the rest of the week.
+find "$lock" -maxdepth 0 -type d -mmin +10 -exec rmdir {} \; 2>/dev/null
 if ! mkdir "$lock" 2>/dev/null; then echo "Oncall start already guarded: $lock"; exit 0; fi
 trap 'rmdir "$lock" 2>/dev/null || true' EXIT
 # Recheck under the common morning/supervisor lock.
@@ -35,16 +37,8 @@ Read ~/.pi/agent/skills/oncall-orchestrator/SKILL.md and follow it. The role win
 EOF
 result=$("$launcher" --host herdr --agent omp --brief "$brief" --name '🎻 Oncall' --folder "$HOME" --new-space "$space" --config "$HOME/.omp/agent/orchestrator.yml") || exit 1
 target=${result##*target=}; target=${target%% *}
-[[ -n "$target" && "$target" != "$result" ]] || { echo "Oncall: launcher returned no target: $result" >&2; trap - EXIT; exit 1; }
-# Keep the guard until the new agent has marked itself; otherwise a concurrent pass can duplicate it.
-for _ in {1..30}; do
-  info=$(hc get "$target" --json </dev/null 2>/dev/null) || info='{}'
-  if jq -e '.state == "live" and .labels["workstreams.role"] == "orchestrator" and .labels["workstreams.kind"] == "oncall"' <<<"$info" >/dev/null; then
-    echo "Oncall started: $target"; exit 0
-  fi
-  sleep 1
-done
-# A running but not-yet-labelled tab is ambiguous; leave the guard for inspection.
-trap - EXIT
-echo "Oncall: $target did not mark itself; inspect $lock before retrying" >&2
-exit 1
+[[ -n "$target" && "$target" != "$result" ]] || { echo "Oncall: launcher returned no target: $result" >&2; exit 1; }
+# Label it here, before the guard drops, so a concurrent pass sees it at once; the agent re-labels on resume.
+hc label "$target" workstreams.role=orchestrator workstreams.kind=oncall workstreams.project=Oncall </dev/null >/dev/null \
+  || { echo "Oncall: started $target but couldn't label it" >&2; exit 1; }
+echo "Oncall started: $target"

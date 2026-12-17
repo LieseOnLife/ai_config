@@ -14,6 +14,7 @@ cat >"$tmp/bin/hc" <<'HC'
 case "$1" in
   ls) if [[ -f "$ONCALL_TEST_ROOT/live" ]]; then echo '{"terminals":[{"address":"t1","state":"live","status":"idle","turn":0}]}'; else echo '{"terminals":[]}'; fi;;
   get) echo '{"address":"t1","state":"live","labels":{"workstreams.role":"orchestrator","workstreams.kind":"oncall"}}';;
+  label) printf '%s\n' "$*" >>"$ONCALL_TEST_ROOT/labels";;
   *) exit 1;;
 esac
 HC
@@ -38,6 +39,7 @@ out=$(bash "$supervisor" --dry-run) || fail 'dry run'
 out=$(bash "$supervisor") || fail 'active window'
 [[ "$out" == *'Oncall started: t1'* ]] || fail 'active window did not start'
 grep -q -- '--host herdr --agent omp' "$tmp/launches" || fail 'launcher flags'
+grep -q 'label t1 workstreams.role=orchestrator workstreams.kind=oncall workstreams.project=Oncall' "$tmp/labels" || fail 'new terminal not labelled'
 bash "$supervisor" >/dev/null || fail 'existing terminal'
 [[ $(wc -l <"$tmp/launches" | tr -d ' ') == 1 ]] || fail 'duplicate launch'
 rm "$tmp/live"
@@ -50,4 +52,7 @@ window "$((now - 60))" "$((now + 600))" true
 mkdir "$ONCALL_STATE_DIR/.start.lock"
 bash "$supervisor" >/dev/null || fail 'start guard'
 [[ $(wc -l <"$tmp/launches" | tr -d ' ') == 1 ]] || fail 'lock permitted duplicate'
-echo 'PASS: active, existing, expired, unknown, dry-run and start-lock supervisor cases'
+touch -t "$(date -r "$((now - 1200))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/.start.lock"
+bash "$supervisor" >/dev/null || fail 'stale guard'
+[[ $(wc -l <"$tmp/launches" | tr -d ' ') == 2 && ! -e "$ONCALL_STATE_DIR/.start.lock" ]] || fail 'stale lock blocked the start'
+echo 'PASS: active, labelled, existing, expired, unknown, dry-run, start-lock and stale-lock supervisor cases'
