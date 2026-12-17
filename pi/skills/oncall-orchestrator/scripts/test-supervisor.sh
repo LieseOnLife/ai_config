@@ -91,9 +91,11 @@ jq -nc --argjson end "$((now - 60))" '{space:"Oncall",roles:{primary:{confirmed:
 bash "$supervisor" >/dev/null || fail 'ended primary lookup'
 [[ $(wc -l <"$tmp/checks" | tr -d ' ') == $((before_checks + 1)) ]] || fail 'ended unconfirmed Primary did not trigger a lookup'
 # Expired confirmed roles are refreshed and allow mid-role recovery.
+rm -f "$tmp/live" "$AGENT_SUPERVISOR_STATE/oncall-role-check"
 window "$((now - 600))" "$((now - 1))" true
+checks_before=$(wc -l <"$tmp/checks" | tr -d ' ')
 bash "$supervisor" >/dev/null || fail 'mid-role recovery'
-[[ -f "$tmp/live" ]] || fail 'expired role did not recover'
+[[ -f "$tmp/live" && $(wc -l <"$tmp/checks" | tr -d ' ') == $((checks_before + 1)) ]] || fail 'expired role did not refresh and recover'
 # A failing lookup cannot prevent restart in an otherwise valid window.
 rm "$tmp/live" "$AGENT_SUPERVISOR_STATE/oncall-role-check"
 window "$((now - 60))" "$((now + 600))" true
