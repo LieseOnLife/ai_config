@@ -35,7 +35,7 @@ Run each reconcile, confirmed staged apply, or undo as a **synchronous** child h
 
 ```bash
 capture="${CAPTURE_SKILLS_DIR:-$HOME/.pi/agent/skills}/capture"
-"$capture/scripts/capture.sh" locked -- omp --no-tools --tools read,edit,write,grep,bash,eval --no-context-files --no-skills --skill "$capture/SKILL.md" -p 'Run the capture locked operation: reconcile'
+"$capture/scripts/capture.sh" locked -- "$capture/scripts/capture.sh" omp -- --tools read,edit,write,grep,bash,eval --no-context-files --no-skills --skill "$capture/SKILL.md" -p 'Run the capture locked operation: reconcile'
 ```
 
 For each confirmed apply or requested undo, replace only `reconcile` in the fixed prompt with the operation and validated ID. The **Locked evening operations** section of `${CAPTURE_SKILLS_DIR:-$HOME/.pi/agent/skills}/capture/SKILL.md` owns reconciliation, applying and undoing, including the receipt and the `gh-as-liese.sh` PR update. A kept ordinary capture stays in place and is marked `[x]`. On apply failure leave it visibly staged and report **Needs you**. On incomplete undo leave or restore `[ ] 🚩 undo needs you`. Report every kept, undone, staged, pending and failed capture.

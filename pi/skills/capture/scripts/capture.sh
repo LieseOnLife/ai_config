@@ -7,7 +7,7 @@ PATH="$PATH:/opt/homebrew/bin:/opt/dogbrew/bin:/opt/dogbrew/shims/bin:$HOME/.loc
 export PATH
 
 usage() {
-  echo 'usage: capture.sh add --words <file> --session <id> --context <file> | drain | status | relaunch <id> | record-merge <id> <into> | protected <path>... | locked -- <command> [args...]' >&2
+  echo 'usage: capture.sh add --words <file> --session <id> --context <file> | drain | status | relaunch <id> | record-merge <id> <into> | protected <path>... | locked -- <command> [args...] | omp -- <omp args...>' >&2
   exit 2
 }
 
@@ -18,7 +18,7 @@ skills=${CAPTURE_SKILLS_DIR:-$HOME/.pi/agent/skills}
 config=${CAPTURE_AI_CONFIG_DIR:-$HOME/repos/ai_config}
 note=${CAPTURE_NOTE:-$vault/Topics/🎣 Captures.md}
 hc=${CAPTURE_HC_BIN:-hc}
-omp=${CAPTURE_OMP_BIN:-omp}
+omp=${CAPTURE_OMP_BIN:-}
 workspace=${CAPTURE_WORKSPACE:-$(if [[ $(uname -s) == Linux && $HOME == /home/bits* ]]; then echo 1; else echo 0; fi)}
 remote_queue=${CAPTURE_REMOTE_QUEUE:-.local/state/capture/queue}
 export CAPTURE_STATE_DIR=$state KB_DIR=$kb CAPTURE_VAULT_DIR=$vault
@@ -49,9 +49,37 @@ locked() {
   ' "$state/skills.lock" "$@"
 }
 
+# Herdr's PATH can put an older omp first (e.g. ~/.local/bin); pick the first one with the isolation flags.
+resolve_omp() {
+  local candidate
+  [[ -z $omp ]] || return 0
+  for candidate in /opt/homebrew/bin/omp "$(command -v omp)" "$HOME/.local/bin/omp"; do
+    [[ -x $candidate ]] && "$candidate" --help 2>/dev/null | grep -q -- '--no-context-files' && { omp=$candidate; return 0; }
+  done
+  echo 'capture: no omp with --no-context-files and --skill found' >&2
+  return 1
+}
+
+# `--no-tools` also drops the extension that registers Saje's gateway models, so isolation comes
+# from a private agent dir instead: its only extension is the model provider and it has no MCP
+# config, so the run sees no Slack/Jira/Gmail tools and none of the laptop's other extensions.
+isolated_omp() {
+  local agent=$state/omp-agent provider=${CAPTURE_MODELS_EXTENSION:-$HOME/.omp/agent/extensions/pi-models.ts}
+  local live_config=${CAPTURE_LIVE_OMP_CONFIG:-$HOME/.omp/agent/config.yml}
+  resolve_omp || return 1
+  mkdir -p "$agent/extensions" || return 1
+  [[ ! -f $provider ]] || ln -sfn "$provider" "$agent/extensions/${provider##*/}" || return 1
+  if [[ -f $live_config ]]; then
+    awk '/^modelRoles:/ { keep = 1; print; next } keep && /^[^[:space:]#]/ { keep = 0 } keep' "$live_config" >"$agent/config.yml.tmp" \
+      && mv "$agent/config.yml.tmp" "$agent/config.yml" || return 1
+  fi
+  PI_CODING_AGENT_DIR=$agent exec "$omp" --no-session "$@"
+}
+
 start() {
   local brief=$1 slug=${1##*/}
   slug=${slug%.md}
+  resolve_omp || return 1
   # macOS has no flock(1). Perl holds the kernel flock for the entire run;
   # serializing captures also makes duplicate detection and note edits atomic.
   "$hc" run --bg --rm --no-notify --outlive-parent --name "$slug" --cwd "$state" \
@@ -68,7 +96,7 @@ start() {
       $ENV{CAPTURE_LOCK_HELD} = 1;
       system @ARGV;
       exit($? == -1 ? 1 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
-    ' "$state/skills.lock" "$brief.log" "$omp" --no-tools --tools read,edit,write,grep,bash,eval \
+    ' "$state/skills.lock" "$brief.log" "$0" omp -- --tools read,edit,write,grep,bash,eval \
     --no-context-files --no-skills --skill "$skills/capture/SKILL.md" -p "@$brief"
 }
 
@@ -288,5 +316,6 @@ case ${1:-} in
   record-merge) [[ $# -eq 3 ]] || usage; record_merge "$2" "$3" ;;
   protected) shift; [[ $# -gt 0 ]] || usage; protected "$@" ;;
   locked) shift; [[ ${1:-} == -- && $# -ge 2 ]] || usage; shift; locked "$@" ;;
+  omp) shift; [[ ${1:-} == -- && $# -ge 2 ]] || usage; shift; isolated_omp "$@" ;;
   *) usage ;;
 esac

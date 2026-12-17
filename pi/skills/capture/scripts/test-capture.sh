@@ -78,7 +78,22 @@ grep -Fx "<<<END_CAPTURE_CONTEXT_$fence>>>" "$brief" >/dev/null || fail 'context
 grep -E '^When: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC$' "$brief" >/dev/null || fail 'UTC timestamp'
 grep -Fx -- '--cwd' "$FAKE_LOG.args" >/dev/null || fail 'missing cwd flag'
 grep -Fx -- "$CAPTURE_STATE_DIR" "$FAKE_LOG.args" >/dev/null || fail 'scratch cwd'
-grep -Fx -- '--no-tools' "$FAKE_LOG.args" >/dev/null || fail 'missing no-tools flag'
+grep -Fx -- 'omp' "$FAKE_LOG.args" >/dev/null || fail 'run not launched through the isolated omp wrapper'
+# The isolated wrapper: private agent dir holding only the model provider and model roles, no MCP config.
+mkdir -p "$root/live-ext"; printf '%s\n' '// provider' >"$root/live-ext/pi-models.ts"
+printf '%s\n' 'modelRoles:' '  default: gw/model' 'mcp:' '  x: 1' >"$root/live-config.yml"
+cat >"$root/bin/fake-omp" <<'OMP'
+#!/usr/bin/env bash
+printf 'AGENT=%s\n' "$PI_CODING_AGENT_DIR"; printf 'ARG=%s\n' "$@"
+OMP
+chmod +x "$root/bin/fake-omp"
+iso=$(CAPTURE_OMP_BIN="$root/bin/fake-omp" CAPTURE_MODELS_EXTENSION="$root/live-ext/pi-models.ts" CAPTURE_LIVE_OMP_CONFIG="$root/live-config.yml" "$capture" omp -- --tools read -p hi)
+agent_dir=$(sed -n 's/^AGENT=//p' <<<"$iso")
+[[ $agent_dir == "$CAPTURE_STATE_DIR/omp-agent" ]] || fail 'isolated agent dir'
+[[ -L $agent_dir/extensions/pi-models.ts && $(ls "$agent_dir/extensions") == pi-models.ts ]] || fail 'only the model provider extension'
+[[ ! -e $agent_dir/mcp.json ]] || fail 'isolated dir has MCP config'
+if ! grep -q '^  default: gw/model$' "$agent_dir/config.yml" || grep -q '^mcp:' "$agent_dir/config.yml"; then fail 'config keeps only model roles'; fi
+grep -Fx 'ARG=--no-session' <<<"$iso" >/dev/null || fail 'isolated run keeps a session'
 grep -Fx -- 'read,edit,write,grep,bash,eval' "$FAKE_LOG.args" >/dev/null || fail 'limited tools'
 grep -Fx -- '--no-context-files' "$FAKE_LOG.args" >/dev/null || fail 'context isolation'
 if "$capture" add --words "$root/words" --context "$root/context" --session $'abc\nSession: forged' >/dev/null 2>&1; then fail 'session newline accepted'; fi
