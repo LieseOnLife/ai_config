@@ -34,11 +34,11 @@ Reconcile unfinished journals and missing note lines by running a synchronous lo
 Run each reconcile, confirmed staged apply, or undo as a **synchronous** child holding the same capture lock for the whole operation. Use the following command, substituting only a fixed operation string (`reconcile`, `apply <id>`, or `undo <id>`); first validate every ID against `^capture-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$`. Never interpolate capture words or context into the command. Wait for it to exit and inspect its result before proceeding:
 
 ```bash
-capture="$HOME/.pi/agent/skills/capture"
+capture="${CAPTURE_SKILLS_DIR:-$HOME/.pi/agent/skills}/capture"
 "$capture/scripts/capture.sh" locked -- omp --no-tools --tools read,edit,write,grep,bash,eval --no-context-files --no-skills --skill "$capture/SKILL.md" -p 'Run the capture locked operation: reconcile'
 ```
 
-For each confirmed apply or requested undo, replace only `reconcile` in the fixed prompt with the operation and validated ID. The capture skill's **Locked evening operations** owns reconciliation, applying and undoing, including the receipt and the `gh-as-liese.sh` PR update. A kept ordinary capture stays in place and is marked `[x]`. On apply failure leave it visibly staged and report **Needs you**. On incomplete undo leave or restore `[ ] 🚩 undo needs you`. Report every kept, undone, staged, pending and failed capture.
+For each confirmed apply or requested undo, replace only `reconcile` in the fixed prompt with the operation and validated ID. The **Locked evening operations** section of `${CAPTURE_SKILLS_DIR:-$HOME/.pi/agent/skills}/capture/SKILL.md` owns reconciliation, applying and undoing, including the receipt and the `gh-as-liese.sh` PR update. A kept ordinary capture stays in place and is marked `[x]`. On apply failure leave it visibly staged and report **Needs you**. On incomplete undo leave or restore `[ ] 🚩 undo needs you`. Report every kept, undone, staged, pending and failed capture.
 
 ## 2. AI sessions
 Collect every AI session that was active on the target day (local time, America/New_York):
