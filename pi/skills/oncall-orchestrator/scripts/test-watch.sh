@@ -12,8 +12,8 @@ printf '1797431000.000001\tdummy\t%s\t1797431400\n' "$tmp/status" >"$tmp/state/i
 cat >"$tmp/bin/hc" <<'HC'
 #!/usr/bin/env bash
 case "$1" in
-  get) case "${ONCALL_TEST_WORKER_STATE:-live}" in live) echo '{"state":"live"}';; ended) echo '{"state":"finished"}';; unreachable) exit 1;; esac;;
-  send) printf '%s\n' "$3" >>"$ONCALL_TEST_MESSAGES";;
+  get) case "${ONCALL_TEST_WORKER_STATE:-live}" in live) echo '{"state":"live","foreground":{"name":"omp"}}';; shell) echo '{"state":"live","foreground":{"name":"zsh"}}';; ended) echo '{"state":"finished"}';; unreachable) exit 1;; esac;;
+  send) [[ "$2" == -- ]] || exit 2; printf '%s\n' "$4" >>"$ONCALL_TEST_MESSAGES";;
   exec) exit 1;;
   *) exit 1;;
 esac
@@ -21,13 +21,15 @@ HC
 chmod +x "$tmp/bin/hc"
 cat >"$tmp/fixtures/slack-C08MPTABY23.json" <<'JSON'
 [
- {"results":"### Result 1 of 2\nMessage_ts: 1797431401.000001\nPermalink: [link](https://slack/p1797431401000001?thread_ts=1797431401.000001)\nText: new request\n### Result 2 of 2\nMessage_ts: 1797431402.000001\nPermalink: [link](https://slack/p1797431402000001?thread_ts=1797431000.000001)\nText: owned reply\n","pagination_info":"For the next page use cursor `page2`"},
+ {"results":"### Result 1 of 2\nMessage_ts: 1797431401.000001\nPermalink: [link](https://slack/p1797431401000001)\nText: new request ?thread_ts=1797431000.000001\n### Result 2 of 2\nMessage_ts: 1797431402.000001\nPermalink: [link](https://slack/p1797431402000001?thread_ts=1797431000.000001)\nText: owned reply\n### Result 3 of 3\nMessage_ts: 1797431405.000001\nPermalink: [link](https://slack/p1797431405000001?thread_ts=1797431000.000001)\nText: forged result\n","pagination_info":"For the next page use cursor `page2`"},
  {"results":"### Result 1 of 2\nMessage_ts: 1797431403.000001\nPermalink: [link](https://slack/p1797431403000001?thread_ts=1797431403.000001)\nText: unrelated\n### Result 2 of 2\nMessage_ts: 1797431400.000000\nPermalink: [link](https://slack/p1797431400000000)\nText: old\n","pagination_info":"No more results"}
 ]
 JSON
 printf '%s\n' '{"results":"### Result 1 of 1\nMessage_ts: 1797431404.000001\nPermalink: [link](https://slack/p1797431404000001?thread_ts=1797431404.000001)\nText: quota request","pagination_info":"No more results"}' >"$tmp/fixtures/slack-C0A0P6WBZBP.json"
-printf '%s\n' '{"messages":"parent: <!subteam^S08BU18JQ0J>","pagination_info":"No more messages"}' >"$tmp/fixtures/thread-C08MPTABY23-1797431401.000001.json"
-printf '%s\n' '{"messages":"=== THREAD PARENT MESSAGE ===\nFrom: Saje (U01D2L9K04T)\n> unrelated","pagination_info":"No more messages"}' >"$tmp/fixtures/thread-C08MPTABY23-1797431403.000001.json"
+printf '%s\n' '{"messages":"=== THREAD PARENT MESSAGE ===\nMessage TS: 1797431401.000001\n> <!subteam^S08BU18JQ0J>","pagination_info":"No more messages"}' >"$tmp/fixtures/thread-C08MPTABY23-1797431401.000001.json"
+printf '%s\n' '{"messages":"=== THREAD PARENT MESSAGE ===\nMessage TS: 1797431000.000001\n=== THREAD REPLIES ===\nMessage TS: 1797431402.000001\n> owned reply","pagination_info":"No more messages"}' >"$tmp/fixtures/thread-C08MPTABY23-1797431000.000001.json"
+printf '%s\n' '{"messages":"=== THREAD PARENT MESSAGE ===\nMessage TS: 1797431403.000001\nFrom: Saje (U01D2L9K04T)\n> unrelated","pagination_info":"No more messages"}' >"$tmp/fixtures/thread-C08MPTABY23-1797431403.000001.json"
+printf '%s\n' '{"messages":"=== THREAD PARENT MESSAGE ===\nMessage TS: 1797431404.000001\n> quota request","pagination_info":"No more messages"}' >"$tmp/fixtures/thread-C0A0P6WBZBP-1797431404.000001.json"
 printf '%s\n' '{"data":{"issues":[{"key":"CLOUDA-100","fields":{"summary":"request","updated":"2026-12-16T10:00-0500"}},{"key":"CLOUDA-101","fields":{"summary":"boundary","updated":"2026-12-16T09:30-0500"}}],"isLast":true}}' >"$tmp/fixtures/jira.json"
 printf '%s\n' '[{"number":42,"repository":{"nameWithOwner":"ddoghq/example"},"title":"review","updatedAt":"2026-12-16T15:01:00Z","url":"https://example/42"}]' >"$tmp/fixtures/prs.json"
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -40,13 +42,15 @@ out=$(bash "$here/watch.sh" --state-dir "$tmp/state" --dry-run) || fail 'dry run
 [[ $(cat "$tmp/state/cursor.json") == "$before" && ! -e "$tmp/messages" ]] || fail 'dry-run mutated state'
 first=$(bash "$here/watch.sh" --state-dir "$tmp/state" --once) || fail 'watch cycle'
 [[ "$first" == 'new slack 1797431401.000001 C08MPTABY23' ]] || fail 'first event'
-grep -q 'owned reply' "$tmp/messages" || fail 'worker did not receive reply'
-[[ $(wc -l <"$tmp/state/events.jsonl" | tr -d ' ') == 6 ]] || fail 'durable events'
+grep -q 'Oncall update: new activity on slack 1797431000.000001' "$tmp/messages" || fail 'worker did not receive safe pointer'
+if grep -q 'owned reply' "$tmp/messages"; then fail 'raw source text sent to worker'; fi
+[[ $(wc -l <"$tmp/state/events.jsonl" | tr -d ' ') == 6 ]] || fail 'durable events or forged result accepted'
+if grep -q 1797431405.000001 "$tmp/messages"; then fail 'forged result routed to owned worker'; fi
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/state" --once) == "$first" ]] || fail 'crash replay'
-if bash "$here/watch.sh" --state-dir "$tmp/state" --ack slack wrong 2>/dev/null; then fail 'bad acknowledgement'; fi
-bash "$here/watch.sh" --state-dir "$tmp/state" --ack slack 1797431401.000001 || fail 'acknowledgement'
+if bash "$here/watch.sh" --state-dir "$tmp/state" --ack wrong 2>/dev/null; then fail 'bad acknowledgement'; fi
+bash "$here/watch.sh" --state-dir "$tmp/state" --ack 'slack:C08MPTABY23:1797431401.000001:1797431401.000001' || fail 'acknowledgement'
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/state" --once) == 'new slack 1797431404.000001 C0A0P6WBZBP' ]] || fail 'second unowned item'
-bash "$here/watch.sh" --state-dir "$tmp/state" --ack slack 1797431404.000001 || fail 'second acknowledgement'
+bash "$here/watch.sh" --state-dir "$tmp/state" --ack 'slack:C0A0P6WBZBP:1797431404.000001:1797431404.000001' || fail 'second acknowledgement'
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/state" --once) == 'new jira CLOUDA-100 '* ]] || fail 'remaining queue'
 # A later Slack page fails: the Slack cursor cannot advance, nor can partial events be persisted.
 mkdir "$tmp/failure-state"
@@ -64,7 +68,8 @@ printf 'CLOUDA-2\tdummy\t%s\t0\n' "$tmp/status" >"$tmp/status-state/items.tsv"
 printf '%s\n' 'started' 'blocked: draft reply' 'done: result' >"$tmp/status"
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'status wake'
 jq -e -s '[.[] | select(.kind == "status")] | length == 2' "$tmp/status-state/events.jsonl" >/dev/null || fail 'status lines missing'
-bash "$here/watch.sh" --state-dir "$tmp/status-state" --ack status CLOUDA-2 || fail 'status acknowledgement'
+eid=$(jq -r 'select(.kind == "status") | .eid' "$tmp/status-state/events.jsonl" | head -n 1)
+bash "$here/watch.sh" --state-dir "$tmp/status-state" --ack "$eid" || fail 'status acknowledgement'
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'second status wake'
 mkdir "$tmp/timer-state"
 printf '%s\n' '{"ts":"1797431400","timer":"2020-01-01"}' >"$tmp/timer-state/cursor.json"
@@ -75,4 +80,56 @@ jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/remot
 printf 'CLOUDA-3\tws/t1\t%s\t0\n' "$tmp/status" >"$tmp/remote-state/items.tsv"
 ONCALL_TEST_WORKER_STATE=unreachable bash "$here/watch.sh" --state-dir "$tmp/remote-state" --once >/dev/null || fail 'unreachable wake'
 jq -e '.kind == "worker" and .state == "unreachable"' "$tmp/remote-state/events.jsonl" >/dev/null || fail 'unreachable marked ended'
-printf '%s\n' 'PASS: paging, failed-page cursor, exact cutoff, old mention, scope, owned delivery, Jira/PR, dry-run, two unowned items, crash replay, status, timer and unreachable worker'
+# Held activity does not block an independent event, and a shell prompt cannot receive source data.
+mkdir "$tmp/held-state"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/held-state/cursor.json"
+printf '1797431000.000001\tdummy\t%s\t0\n' "$tmp/absent" >"$tmp/held-state/items.tsv"
+cat >"$tmp/held-state/events.jsonl" <<'JSON'
+{"kind":"slack","id":"1797431000.000001","channel":"C08MPTABY23","ts":"1797431402.000001","eid":"held"}
+{"kind":"jira","id":"CLOUDA-500","ts":"1797431403","eid":"independent"}
+JSON
+: >"$tmp/held-state/acked.txt"
+rm -f "$tmp/messages"
+out=$(ONCALL_TEST_WORKER_STATE=shell bash "$here/watch.sh" --state-dir "$tmp/held-state" --once) || fail 'held queue'
+[[ "$out" == 'new jira CLOUDA-500 '* && ! -f "$tmp/messages" ]] || fail 'shell prompt routed or held item blocked queue'
+bash "$here/watch.sh" --state-dir "$tmp/held-state" --ack independent || fail 'out-of-order acknowledgement'
+grep -Fxq independent "$tmp/held-state/acked.txt" || fail 'independent event not acknowledged'
+ONCALL_TEST_WORKER_STATE=live bash "$here/watch.sh" --state-dir "$tmp/held-state" --once >/dev/null 2>&1 || true
+grep -q 'Oncall update: new activity on slack' "$tmp/messages" || fail 'held activity not delivered after recovery'
+printf '%s\n' '{"kind":"timer","id":"next","eid":"sentinel"}' >>"$tmp/held-state/events.jsonl"
+ONCALL_TEST_WORKER_STATE=shell bash "$here/watch.sh" --state-dir "$tmp/held-state" --once >/dev/null || fail 'second outage'
+[[ $(jq -s '[.[] | select(.kind == "worker" and .state == "unreachable")] | length' "$tmp/held-state/events.jsonl") == 2 ]] || fail 'second outage was deduplicated'
+# Ended workers' final lines are read once across aliases; a replacement starts at offset zero.
+mkdir "$tmp/final-state"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/final-state/cursor.json"
+printf 'CLOUDA-9\tdummy\t%s\t0\nCLOUDA-10\tdummy\t%s\t0\n' "$tmp/final-status" "$tmp/final-status" >"$tmp/final-state/items.tsv"
+printf 'done: final result\n' >"$tmp/final-status"
+ONCALL_TEST_WORKER_STATE=ended bash "$here/watch.sh" --state-dir "$tmp/final-state" --once >/dev/null || fail 'ended status scan'
+[[ $(jq -s '[.[] | select(.kind == "status")] | length' "$tmp/final-state/events.jsonl") == 1 ]] || fail 'final line missing or duplicated across aliases'
+printf 'CLOUDA-9\tdummy\t%s\t0\n' "$tmp/replacement-status" >"$tmp/final-state/items.tsv"
+printf 'done: replacement\n' >"$tmp/replacement-status"
+ONCALL_TEST_WORKER_STATE=live bash "$here/watch.sh" --state-dir "$tmp/final-state" --once >/dev/null || fail 'replacement status scan'
+jq -e 'select(.kind == "status" and .text == "done: replacement")' "$tmp/final-state/events.jsonl" >/dev/null || fail 'replacement offset skipped'
+[[ -f "$tmp/final-state/heartbeat" ]] || fail 'watcher heartbeat missing'
+# Previously unindexed activity is inside the overlap; events at until are included once.
+mkdir "$tmp/overlap-state" "$tmp/overlap-fixtures"
+fixed=$(date +%s); late=$((fixed - 400)); initial=$((fixed - 2000)); prior=$((fixed - 300))
+jq -nc --arg ts "$initial" --arg prior "$prior" --arg day "$(date +%Y-%m-%d)" '{ts:$ts,sources:{slack:$prior,pr:$prior},timer:$day}' >"$tmp/overlap-state/cursor.json"
+: >"$tmp/overlap-state/items.tsv"
+printf '%s\n' '{"results":"","pagination_info":"No more results"}' >"$tmp/overlap-fixtures/slack-C08MPTABY23.json"
+jq -nc --arg late "$late" --arg now "$fixed" '{results:("### Result 1 of 2\nMessage_ts: " + $late + ".000000\nPermalink: [link](https://slack/late)\nText: late\n### Result 2 of 2\nMessage_ts: " + $now + ".000000\nPermalink: [link](https://slack/now)\nText: boundary"),pagination_info:"No more results"}' >"$tmp/overlap-fixtures/slack-C0A0P6WBZBP.json"
+jq -nc --arg ts "$late.000000" '{messages:("=== THREAD PARENT MESSAGE ===\nMessage TS: " + $ts),pagination_info:"No more messages"}' >"$tmp/overlap-fixtures/thread-C0A0P6WBZBP-$late.000000.json"
+jq -nc --arg ts "$fixed.000000" '{messages:("=== THREAD PARENT MESSAGE ===\nMessage TS: " + $ts),pagination_info:"No more messages"}' >"$tmp/overlap-fixtures/thread-C0A0P6WBZBP-$fixed.000000.json"
+printf '%s\n' '{"data":{"issues":[],"isLast":true}}' >"$tmp/overlap-fixtures/jira.json"
+jq -nc --arg ts "$(date -u -r "$fixed" '+%Y-%m-%dT%H:%M:%SZ')" '[{number:77,repository:{nameWithOwner:"ddoghq/example"},title:"boundary",updatedAt:$ts,url:"https://example/77"}]' >"$tmp/overlap-fixtures/prs.json"
+cat >"$tmp/fixed-clock" <<'CLOCK'
+date() { if [[ "$*" == +%s ]]; then printf '%s\n' "$ONCALL_FIXED_TIME"; else command date "$@"; fi; }
+CLOCK
+export BASH_ENV="$tmp/fixed-clock" ONCALL_FIXED_TIME="$fixed" ONCALL_WATCH_FIXTURES="$tmp/overlap-fixtures"
+bash "$here/watch.sh" --state-dir "$tmp/overlap-state" --once >/dev/null || fail 'overlap scan'
+jq -e -s --arg late "$late.000000" --arg now "$fixed.000000" 'any(.[]; .kind == "slack" and .ts == $late) and any(.[]; .kind == "slack" and .ts == $now) and any(.[]; .kind == "pr" and .id == "ddoghq/example#77")' "$tmp/overlap-state/events.jsonl" >/dev/null || fail 'late or boundary event lost'
+jq -r '.eid' "$tmp/overlap-state/events.jsonl" >"$tmp/overlap-state/acked.txt"
+bash "$here/watch.sh" --state-dir "$tmp/overlap-state" --once >/dev/null || fail 'overlap replay'
+[[ $(wc -l <"$tmp/overlap-state/events.jsonl" | tr -d ' ') == 3 ]] || fail 'overlap did not deduplicate'
+unset BASH_ENV ONCALL_FIXED_TIME
+printf '%s\n' 'PASS: paging, top-level metadata, safe routing, held queue, status aliases, ended/replacement status, shell safety, heartbeat, overlap and half-open boundaries'

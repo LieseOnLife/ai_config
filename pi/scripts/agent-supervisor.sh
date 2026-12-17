@@ -139,9 +139,53 @@ echo "$(date '+%F %T') pass$($dry && echo ' (dry run)')"
 if ! terminals=$(hc ls --json 2>/dev/null </dev/null); then
   say "hc ls failed; is the Herdr server running here?"; exit 1
 fi
+# Refresh stale role windows on the laptop at most once per two hours in business hours.
+oncall_state=${ONCALL_STATE_DIR:-$HOME/.local/state/oncall}
+oncall_check=${AGENT_SUPERVISOR_ONCALL_CHECK:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/role-check.sh}
+file_mtime() { stat -f '%m' "$1" 2>/dev/null || stat -c '%Y' "$1" 2>/dev/null; }
+if [[ $(uname) == Darwin && -x "$oncall_check" ]]; then
+  weekday=$(date +%u); hour=$((10#$(date +%H)))
+  modified=0; [[ ! -f "$oncall_state/window.json" ]] || modified=$(file_mtime "$oncall_state/window.json")
+  last_check=0; [[ ! -f "$STATE/oncall-role-check" ]] || read -r last_check <"$STATE/oncall-role-check"
+  if (( weekday <= 5 && hour >= 7 && hour < 19 && now - modified >= 7200 && now - last_check >= 7200 )); then
+    if $dry; then say 'would refresh Oncall roles'
+    else
+      printf '%s\n' "$now" >"$STATE/oncall-role-check"
+      if "$oncall_check"; then rm -f "$STATE/oncall-check-failed"; say 'Oncall roles refreshed'
+      else touch "$STATE/oncall-check-failed"; say 'Oncall role lookup failed'; status=1; fi
+    fi
+  fi
+fi
+# Nudge only a live omp terminal; missing heartbeat gets a 15-minute startup grace period.
+if [[ $(uname) == Darwin ]]; then
+  days=$(( $(date +%u) - 1 ))
+  week=$(date -v-"${days}"d +%F 2>/dev/null || date -d "$days days ago" +%F)
+  heartbeat=$oncall_state/$week/heartbeat
+  while IFS= read -r oncall_addr; do
+    [[ -n "$oncall_addr" ]] || continue
+    info=$(hc get "$oncall_addr" --json 2>/dev/null </dev/null) || continue
+    jq -e '.state == "live" and .foreground.name == "omp" and .labels["workstreams.kind"] == "oncall"' <<<"$info" >/dev/null || continue
+    first_file=$STATE/oncall-first-${oncall_addr//\//_}
+    first=$now; [[ ! -f "$first_file" ]] || read -r first <"$first_file"
+    if [[ ! -f "$first_file" ]] && ! $dry; then printf '%s\n' "$now" >"$first_file"; fi
+    beat=$first; [[ ! -f "$heartbeat" ]] || beat=$(file_mtime "$heartbeat")
+    nudge_file=$STATE/oncall-nudge-${oncall_addr//\//_}
+    last_nudge=0; [[ ! -f "$nudge_file" ]] || read -r last_nudge <"$nudge_file"
+    if (( now - beat > 900 && now - last_nudge >= 3600 )); then
+      if $dry; then say "would nudge Oncall watcher: $oncall_addr"
+      elif hc send -- "$oncall_addr" 'Supervisor: the Oncall watcher heartbeat is stale. Restart your watcher job.' </dev/null >/dev/null; then
+        printf '%s\n' "$now" >"$nudge_file"; say "nudged stale Oncall watcher: $oncall_addr"
+      else say "could not nudge Oncall watcher: $oncall_addr"; status=1
+      fi
+    fi
+  done < <(jq -r '.terminals[] | select(.state == "live") | .address' <<<"$terminals")
+fi
 # The same guarded launcher is used by /morning. It ignores missing or expired windows.
 oncall_start=${AGENT_SUPERVISOR_ONCALL_START:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/start.sh}
-if [[ -x "$oncall_start" ]]; then
+if [[ -f "$STATE/oncall-check-failed" && -f "$oncall_state/window.json" && "$oncall_state/window.json" -nt "$STATE/oncall-check-failed" ]] && ! $dry; then
+  rm -f "$STATE/oncall-check-failed"
+fi
+if [[ -x "$oncall_start" && ! -f "$STATE/oncall-check-failed" ]]; then
   if $dry; then "$oncall_start" --dry-run || status=1
   else "$oncall_start" || status=1
   fi
@@ -188,7 +232,7 @@ while IFS=$'\x1f' read -r -u 3 addr tstatus turn; do
       say "$addr ($where): stopped mid-turn again; 3 restores today already, leaving it for Saje"; status=1; continue
     fi
     say "$addr ($where): omp stopped mid-turn; restoring $id"
-    act hc send "$addr" "omp --restore $(squote "$session")" && ! $dry && echo "$id $(date +%F) $now" >>"$STATE/restores"
+    act hc send -- "$addr" "omp --restore $(squote "$session")" && ! $dry && echo "$id $(date +%F) $now" >>"$STATE/restores"
     continue
   fi
 
@@ -217,16 +261,18 @@ while IFS=$'\x1f' read -r -u 3 addr tstatus turn; do
   fi
   [[ "$logins_ok" == yes ]] || continue
   # The login check takes a while; make sure Saje didn't start a turn, switch sessions, or unpark.
-  info=$(hc get "$addr" --json 2>/dev/null </dev/null) && omp_idle "$info" || continue
+  info=$(hc get "$addr" --json 2>/dev/null </dev/null) || continue
+  omp_idle "$info" || continue
   [[ "$(jq -r '.labels["omp.session"] // empty' <<<"$info")" == "$session" \
      && "$(jq -r '.labels["workstreams.glance"] // empty' <<<"$info")" == "$glance" ]] || continue
   say "$addr ($where): parked 30+ min and logins pass; nudging it to retry"
-  act hc send "$addr" "$NUDGE" && ! $dry && echo "$hash" >>"$STATE/nudged"
+  act hc send -- "$addr" "$NUDGE" && ! $dry && echo "$hash" >>"$STATE/nudged"
 done 3< <(jq -r '.terminals[] | select(.state == "live" and (.address | contains("/") | not))
                  | [.address, (if (.status | type) == "object" then .status.state else (.status // "") end), (.turn // 0 | tostring)]
                  | join("\u001f")' <<<"$terminals")
 
 # Lost turns stay listed until their session is restored (held again) or finishes, or for 48 hours.
+# shellcheck disable=SC2034 # The middle field preserves the TSV column positions.
 while IFS=$'\t' read -r -u 4 lost_session lost_where lost_at; do
   lost_id=$(basename "$lost_session" .jsonl); lost_id=${lost_id#*_}
   if [[ ! -f "$lost_session" || "$(turn_state "$lost_session")" != unfinished ]] || (( now - ${lost_at:-0} > 172800 )) || held "$lost_id"; then
@@ -251,6 +297,7 @@ if [[ "$(uname)" == Darwin ]] && command -v workspaces >/dev/null; then
   # Rules over hc get terminals. active: working, or a 🔁 glance (its turn ended while background
   # jobs or subagents run). busy: active, or waiting on Saje (the needs-you rule matches the
   # sidebar's), or a program other than a shell in a terminal no agent reports on.
+  # shellcheck disable=SC2016 # Variables belong to jq, not the shell.
   WS_JQ='def st: if (.status | type) == "object" then .status.state else (.status // "") end;
     def glance: .labels["workstreams.glance"] // "" | sub("^\\s+"; "");
     def active: st == "working" or (glance | startswith("🔁"));
@@ -311,7 +358,8 @@ if [[ "$(uname)" == Darwin ]] && command -v workspaces >/dev/null; then
       [[ "$wstate" == PAUSED && ! -e "$STATE/no-resume-$host" ]] || continue
       worked=$(awk -v h="$host" '$1 == h { print $2; exit }' "$STATE/ws-working")
       resumed=$(awk -v h="$host" '$1 == h { print $2; exit }' "$STATE/ws-resumed")
-      [[ -n "$worked" ]] && (( now - worked < 86400 )) || continue
+      [[ -n "$worked" ]] || continue
+      (( now - worked < 86400 )) || continue
       # Once per stretch of work: not again until its agents are seen working after this resume.
       [[ -z "$resumed" ]] || (( resumed < worked && now - resumed >= 43200 )) || continue
       say "workspace $host: paused while its agents were working; resuming it (opt out: touch $STATE/no-resume-$host)"

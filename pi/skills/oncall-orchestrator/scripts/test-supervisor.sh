@@ -8,13 +8,16 @@ trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" ONCALL_STATE_DIR="$tmp/oncall" AGENT_SUPERVISOR_STATE="$tmp/supervisor"
 export AGENT_SUPERVISOR_ONCALL_START="$here/start.sh" ONCALL_OPEN_TAB="$tmp/bin/open-tab"
 export ONCALL_TEST_ROOT="$tmp" PATH="$tmp/bin:$PATH"
-mkdir -p "$HOME" "$ONCALL_STATE_DIR" "$tmp/bin"
+mkdir -p "$HOME/.omp/agent" "$ONCALL_STATE_DIR" "$tmp/bin"
+: >"$HOME/.omp/agent/orchestrator.yml"
+export AGENT_SUPERVISOR_ONCALL_CHECK="$tmp/bin/role-check"
 cat >"$tmp/bin/hc" <<'HC'
 #!/usr/bin/env bash
 case "$1" in
   ls) if [[ -f "$ONCALL_TEST_ROOT/live" ]]; then echo '{"terminals":[{"address":"t1","state":"live","status":"idle","turn":0}]}'; else echo '{"terminals":[]}'; fi;;
-  get) echo '{"address":"t1","state":"live","labels":{"workstreams.role":"orchestrator","workstreams.kind":"oncall"}}';;
+  get) echo '{"address":"t1","state":"live","foreground":{"name":"omp"},"labels":{"workstreams.role":"orchestrator","workstreams.kind":"oncall"}}';;
   label) printf '%s\n' "$*" >>"$ONCALL_TEST_ROOT/labels";;
+  send) [[ "$2" == -- ]] || exit 2; printf '%s\n' "$4" >>"$ONCALL_TEST_ROOT/nudges";;
   *) exit 1;;
 esac
 HC
@@ -28,7 +31,17 @@ cat >"$tmp/bin/workspaces" <<'WORKSPACES'
 #!/usr/bin/env bash
 exit 0
 WORKSPACES
-chmod +x "$tmp/bin/hc" "$tmp/bin/open-tab" "$tmp/bin/workspaces"
+cat >"$tmp/bin/role-check" <<'ROLE'
+#!/usr/bin/env bash
+now=$(date +%s)
+printf '%s\n' check >>"$ONCALL_TEST_ROOT/checks"
+jq -nc --argjson start "$((now - 60))" --argjson end "$((now + 600))" --argjson confirmed "${ONCALL_TEST_CONFIRMED:-true}" '{space:"Oncall",roles:{ih:{confirmed:$confirmed,start:$start,end:$end}}}' >"$ONCALL_STATE_DIR/window.json"
+ROLE
+cat >"$tmp/clock" <<'DATE'
+date() { case "$*" in +%u) echo 3;; +%H) echo 12;; *) command date "$@";; esac; }
+DATE
+export BASH_ENV="$tmp/clock"
+chmod +x "$tmp/bin/hc" "$tmp/bin/open-tab" "$tmp/bin/workspaces" "$tmp/bin/role-check"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 now=$(date +%s)
 window() { jq -nc --argjson start "$1" --argjson end "$2" --argjson confirmed "$3" '{space:"Oncall",roles:{ih:{confirmed:$confirmed,start:$start,end:$end}}}' >"$ONCALL_STATE_DIR/window.json"; }
@@ -55,4 +68,45 @@ bash "$supervisor" >/dev/null || fail 'start guard'
 touch -t "$(date -r "$((now - 1200))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/.start.lock"
 bash "$supervisor" >/dev/null || fail 'stale guard'
 [[ $(wc -l <"$tmp/launches" | tr -d ' ') == 2 && ! -e "$ONCALL_STATE_DIR/.start.lock" ]] || fail 'stale lock blocked the start'
-echo 'PASS: active, labelled, existing, expired, unknown, dry-run, start-lock and stale-lock supervisor cases'
+# Missing morning window triggers one lookup and launches; a repeated pass is rate-limited.
+rm -f "$tmp/live" "$ONCALL_STATE_DIR/window.json" "$AGENT_SUPERVISOR_STATE/oncall-role-check"
+bash "$supervisor" >/dev/null || fail 'startup without morning'
+[[ -f "$tmp/live" && $(wc -l <"$tmp/checks" | tr -d ' ') == 1 ]] || fail 'role lookup did not launch'
+rm "$tmp/live" "$ONCALL_STATE_DIR/window.json"
+bash "$supervisor" >/dev/null || fail 'rate-limited lookup'
+[[ ! -f "$tmp/live" && $(wc -l <"$tmp/checks" | tr -d ' ') == 1 ]] || fail 'lookup was not rate-limited'
+# Off-role result cannot launch, then a stale window refresh recovers mid-role.
+rm "$AGENT_SUPERVISOR_STATE/oncall-role-check"
+ONCALL_TEST_CONFIRMED=false bash "$supervisor" >/dev/null || fail 'off-role lookup'
+[[ ! -f "$tmp/live" ]] || fail 'off-role launched'
+rm "$AGENT_SUPERVISOR_STATE/oncall-role-check"
+touch -t "$(date -r "$((now - 8000))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/window.json"
+bash "$supervisor" >/dev/null || fail 'mid-role recovery'
+[[ -f "$tmp/live" ]] || fail 'stale window did not recover'
+# A stale watcher in a live terminal receives one fixed nudge per hour.
+week=$(date -v-2d +%F)
+mkdir -p "$ONCALL_STATE_DIR/$week"
+touch -t "$(date -r "$((now - 1000))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/$week/heartbeat"
+bash "$supervisor" >/dev/null || fail 'heartbeat nudge'
+bash "$supervisor" >/dev/null || fail 'heartbeat rate limit'
+[[ -f "$tmp/nudges" && $(wc -l <"$tmp/nudges" | tr -d ' ') == 1 ]] || fail 'stale watcher nudge not rate-limited'
+# A wrapped week stays stopped even after a later role refresh.
+rm "$tmp/live"
+touch "$ONCALL_STATE_DIR/$week/wrapped"
+bash "$supervisor" >/dev/null || fail 'wrapped week'
+[[ ! -f "$tmp/live" ]] || fail 'wrapped week restarted'
+rm "$ONCALL_STATE_DIR/$week/wrapped"
+# No launch is attempted without the installed overlay.
+mv "$HOME/.omp/agent/orchestrator.yml" "$HOME/.omp/agent/config.backup"
+if bash "$here/start.sh" >/dev/null 2>&1; then fail 'missing config accepted'; fi
+[[ ! -f "$tmp/live" ]] || fail 'missing config launched'
+mv "$HOME/.omp/agent/config.backup" "$HOME/.omp/agent/orchestrator.yml"
+# Exercise the actual headless role-check publisher with a stubbed model.
+cat >"$tmp/bin/omp" <<'OMP'
+#!/usr/bin/env bash
+printf '%s\n' '{"space":"Oncall","roles":{"ih":{"confirmed":true,"start":1,"end":100},"itar":{"confirmed":false,"start":0,"end":0},"primary":{"confirmed":false,"start":0,"end":0}}}'
+OMP
+chmod +x "$tmp/bin/omp"
+ONCALL_STATE_DIR="$tmp/headless" bash "$here/role-check.sh" || fail 'headless role publisher'
+jq -e '.roles.ih.confirmed and .roles.ih.start == 1 and .roles.itar.confirmed == false' "$tmp/headless/window.json" >/dev/null || fail 'headless role window'
+echo 'PASS: active, labelled, existing, expired, unknown, dry-run, locks, role lookup, recovery, off-role, heartbeat, wrapped week, overlay and headless publisher'

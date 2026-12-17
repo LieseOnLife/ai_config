@@ -16,6 +16,21 @@ Check what day today is and when the last Slack Summary was written:
 
 Use the full date range for both the standup and all channel reads.
 
+### Step 0.2: Oncall and captures
+
+Use `cloud-accounts-primary-oncall` Step 1.5 to refresh IH and ITAR from the topic and Primary from its schedule independently. A failed lookup is unknown, not an off week; report the missing source and dispatch nothing for an unknown or expired role. Find a live Oncall orchestrator with `hc ls --json --label workstreams.kind=oncall`; if present, report its address and send it the fresh role results and end times using `hc send -- <target> "$msg"` with `msg` built from a single-quoted heredoc or fixed format.
+
+Atomically write `~/.local/state/oncall/window.json` on every lookup: `{"space":"Oncall","roles":{"ih":{"confirmed":true,"start":<Unix seconds>,"end":<Unix seconds>},"itar":{...},"primary":{...}}}`. Set `confirmed` false for unknown or expired roles; use numeric Unix seconds for local role-window start/end and retain independently known roles if another lookup fails. Topic-only roles end Sunday; don't invent schedule endpoints. The supervisor uses the window to restart during confirmed roles.
+
+Run `~/.pi/agent/skills/oncall-orchestrator/scripts/start.sh` (the shared guarded launcher uses `open-tab.sh --host herdr --agent omp` and the orchestrator overlay). Report its returned address. If Saje holds no role, start nothing. If Herdr is unavailable, report the launch command and do not claim it started.
+
+Count unchecked capture lines, including 🚩-prefixed lines, and include `Captures waiting for /evening: N` in the final reply. A missing note means zero:
+
+```sh
+file="$HOME/Obsidian/Tech-2/Topics/🎣 Captures.md"
+if [[ -f "$file" ]]; then grep -Ec '^[[:space:]]*(🚩[[:space:]]*)?-[[:space:]]+\[ \]' "$file" || true; else echo 0; fi
+```
+
 ### Step 0.5: Catch Up AI Sessions
 For each weekday in the Step 0 range, open `Calendar/Daily Notes/YYYY-MM-DD.md`. If the note exists and has no `### 🤖 AI sessions` section, `/evening` didn't run that day. Run step 2 (AI sessions) of the `evening` skill for that date. Skip its questions, the summary and the stuck-task check. List the days you caught up in the final reply.
 
@@ -275,7 +290,7 @@ If a subagent fails, the main session adds this to today's daily note, unless an
 Read `~/.pi/agent/skills/gpt-upgrade/SKILL.md` and follow it. When the gateway serves a newer GPT than the pins, or a pinned model was retired, it moves every machine and pin in one pass and opens one ai_config PR. Put its one-line report in the final reply.
 
 ### Step 7: Done
-Do **not** offer to post the standup to Slack. Include Step 1's meeting list, Step 1.5's notes report, Step 3.5's Slack-conversation report, Step 6.6's retro-trends headlines (window and length, plus missing sources) and Step 6.7's GPT pin line in the final reply.
+Do **not** offer to post the standup to Slack. Include Step 0.2's Oncall result and capture count, Step 1's meeting list, Step 1.5's notes report, Step 3.5's Slack-conversation report, Step 6.6's retro-trends headlines (window and length, plus missing sources) and Step 6.7's GPT pin line in the final reply.
 
 ## Channel Configuration
 To update channels, edit this file directly. The three tiers are:

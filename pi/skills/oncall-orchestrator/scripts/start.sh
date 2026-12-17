@@ -8,6 +8,9 @@ dry=0
 case "${1:-}" in '') ;; --dry-run) dry=1;; *) echo 'usage: start.sh [--dry-run]' >&2; exit 2;; esac
 [[ -f "$state/window.json" ]] || exit 0
 now=$(date +%s)
+days=$(( $(date +%u) - 1 ))
+week=$(date -v-"${days}"d +%F 2>/dev/null || date -d "$days days ago" +%F)
+[[ ! -f "$state/$week/wrapped" ]] || exit 0
 if ! jq -e --argjson now "$now" '.roles | type == "object" and any(.[]; .confirmed == true and (.start | type == "number") and (.end | type == "number") and .start <= $now and $now < .end)' "$state/window.json" >/dev/null; then
   exit 0
 fi
@@ -16,6 +19,7 @@ if ! listing=$(hc ls --json --label workstreams.kind=oncall </dev/null); then
 fi
 existing=$(jq -r '[.terminals[] | select(.state == "live") | .address] | .[0] // empty' <<<"$listing")
 if [[ -n "$existing" ]]; then echo "Oncall already live: $existing"; exit 0; fi
+[[ -r "$HOME/.omp/agent/orchestrator.yml" ]] || { echo 'Oncall: orchestrator config is not readable' >&2; exit 1; }
 if (( dry )); then echo 'would start Oncall orchestrator'; exit 0; fi
 mkdir -p "$state" "$HOME/.local/state/split" || exit 1
 lock=$state/.start.lock

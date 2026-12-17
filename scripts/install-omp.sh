@@ -58,6 +58,7 @@ SYNC_FILES=(
     "agent/AGENTS.md"
     "agent/config.yml"
     "agent/swarm-slice.yml"
+    "agent/orchestrator.yml"
     "agent/mcp.json"
     "marketplaces.json"
     "plugins/installed_plugins.json"
@@ -91,6 +92,7 @@ for file in "${SYNC_FILES[@]}"; do
     fi
 done
 
+# shellcheck source=scripts/herdr-glance-link.sh
 source "$SCRIPT_DIR/herdr-glance-link.sh"
 link_herdr_glance omp ts "$AGENT_DIR/extensions" "$DRY_RUN"
 

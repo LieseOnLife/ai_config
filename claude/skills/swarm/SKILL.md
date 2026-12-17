@@ -10,7 +10,7 @@ You are the **lead**: you plan a feature's slices, hand each to its own agent, u
 The lead runs on the laptop, inside Herdr: `herdr-app`, `workspaces` and `hc exec --on <workspace>` exist only there. Started anywhere else (on a workspace, or outside Herdr), stop and tell Saje to start the lead in a laptop Herdr tab.
 
 ## 1. Plan the board
-If you are also the project's orchestrator, follow the `orchestrator` skill's marking and resume rules first.
+If you are also the project's orchestrator, follow the `orchestrator` skill, including its receiving-work, marking and resume rules.
 
 Slice the feature with the `stacked-prs` skill, then write the **board** at `~/.local/state/swarms/<feature>.md` (you are its only writer): the PR-stack table plus what a slice agent needs.
 
