@@ -41,9 +41,23 @@ load() {
 save() {
   { printf 'id=%q\nmachine=%q\ntarget=%q\nworktree=%q\nrun=%q\nomp=%q\nname=%q\n' \
       "$id" "$machine" "$target" "$worktree" "$run" "$omp" "$name"
-    printf 'omp_args=('; printf '%q ' "${omp_args[@]}"; echo ')'
+    printf 'omp_args=('; (( ${#omp_args[@]} )) && printf '%q ' "${omp_args[@]}"; echo ')'
   } >"$reg/$id.env.tmp" && mv "$reg/$id.env.tmp" "$reg/$id.env"
 }
+
+# Undoes a spawn that died before launch: its reservation, worktree (and new branch), and run
+# folder. Once launched, the run is left alone; without a saved record it's reported instead.
+spawn_cleanup() {
+  "$pick" --release "$id"
+  [[ -f "$reg/$id.env" ]] && return
+  if $launched; then echo "remote-task: run $id is live as $target on $machine but has no record" >&2; return; fi
+  # shellcheck disable=SC2016
+  $made_run && remote 60 'rm -rf "$1"' "$run"
+  # shellcheck disable=SC2016
+  $made_wt && remote 120 'git -C "$1" worktree remove --force "$2" && { [ -z "$3" ] || git -C "$1" branch -D "$3"; }' "$repo" "$worktree" "$write" >/dev/null
+  rm -rf "${reg:?}/$id"
+}
+
 # remote <timeout> <fixed sh code> [args...]: values reach the workspace as $1.., never as code.
 remote() { local t=$1 code=$2; shift 2; hc exec --on "$machine" --timeout "$t" sh -c "$code" sh "$@" </dev/null; }
 # shellcheck disable=SC2016 # expands on the workspace
@@ -75,7 +89,7 @@ start() {
   local out attempt missing i
   for attempt in 1 2; do
     out=$(hc run --on "$machine" --bg --name "$name" --cwd "$worktree" --label "remote-task=$id" --json \
-      -- bash -c "$wrap" remote-task "$run" "$omp" -p --wait-async "${omp_args[@]}" "@$run/brief.md" </dev/null) || return 1
+      -- bash -c "$wrap" remote-task "$run" "$omp" -p --wait-async ${omp_args[@]+"${omp_args[@]}"} "@$run/brief.md" </dev/null) || return 1
     target=$(jq -r '.address' <<<"$out")
     [[ "$target" == */* ]] || return 1
     # An agent's tool list can name tools this machine's settings turn off (find, ast_grep); omp
@@ -112,13 +126,17 @@ cmd_spawn() {
     shift 2
   done
   [[ "$slug" =~ ^[a-z0-9][a-z0-9-]{0,24}$ ]] || die "--slug: 1-25 of a-z 0-9 -"
-  [[ -f "$brief" && -n "$repo" && -n "$ref" ]] || die "spawn needs --slug, --brief <file>, --repo, --ref"
-  [[ -z "$agent" ]] || name_ok "$agent" || die "--agent: a plain agent name"
+  [[ -f "$brief" ]] || die "spawn needs --slug and --brief <file>"
+  [[ ( -n "$repo" && -n "$ref" ) || ( -z "$repo" && -z "$ref" ) ]] || die "--repo and --ref go together"
+  [[ -z "$write" || -n "$repo" ]] || die "--write needs --repo and --ref"
+  # No --agent means the local task tool's default worker, so the model and tools match it.
+  agent=${agent:-task}
+  name_ok "$agent" || die "--agent: a plain agent name"
   [[ -z "$write" ]] || branch_ok "$write" || die "--write: not a branch name: $write"
-  if [[ "$ref" =~ ^[0-9a-f]{7,40}$ ]]; then :
+  if [[ -z "$ref" || "$ref" =~ ^[0-9a-f]{7,40}$ ]]; then :
   elif [[ "$ref" == origin/* ]] && branch_ok "${ref#origin/}"; then :
   else die "--ref takes a commit SHA or origin/<branch> (push the branch first)"; fi
-  for f in "${inputs[@]}"; do
+  for f in ${inputs[@]+"${inputs[@]}"}; do
     if ! [[ -f "$f" ]] || ! name_ok "$(basename "$f")"; then die "bad input file: $f"; fi
   done
 
@@ -133,62 +151,69 @@ cmd_spawn() {
 
   machine=$("$pick" --reserve "$id" --cap "$cap" ${machines:+--machines "$machines"}); rc=$?
   (( rc == 0 )) || { rmdir "$reg/$id"; exit "$rc"; }
-  trap '"$pick" --release "$id"; [[ -f "$reg/$id.env" ]] || rm -rf "${reg:?}/$id"' EXIT
+  made_wt=false made_run=false launched=false
+  trap spawn_cleanup EXIT
 
   omp=$(hc exec --on "$machine" zsh -lc 'command -v omp' </dev/null 2>/dev/null)
   [[ "$omp" == /* ]] || die "omp isn't on PATH on $machine"
-  # shellcheck disable=SC2016 # expands on the workspace
-  repo=$(remote 60 'case $1 in "~/"*) set -- "$HOME/${1#"~/"}";; esac; cd "$1" 2>/dev/null && pwd -P' "$repo") \
-    && [[ -n "$repo" ]] || die "repo not found on $machine"
-  # Fetch just what the run needs: a full fetch of a stale big clone can take many minutes.
-  if [[ "$ref" == origin/* ]]; then
-    # shellcheck disable=SC2016
-    remote 600 'git -C "$1" fetch -q origin "+refs/heads/$2:refs/remotes/origin/$2"' "$repo" "${ref#origin/}"
-  else
-    # shellcheck disable=SC2016
-    remote 600 'git -C "$1" cat-file -e "$2^{commit}" 2>/dev/null || git -C "$1" fetch -q origin "$2"' "$repo" "$ref"
-  fi || die "couldn't fetch $ref on $machine"
-  # shellcheck disable=SC2016
-  sha=$(remote 60 'git -C "$1" rev-parse --verify --quiet "$2^{commit}"' "$repo" "$ref") || die "$ref doesn't resolve on $machine"
   # shellcheck disable=SC2016
   run="$(remote 60 'printf %s "$HOME"')/.local/state/remote-task/$id"
-  worktree="$(dirname "$repo")/$(basename "$repo")-worktrees/rt-$id"
-  if [[ -n "$write" ]]; then
+  worktree="$run" sha=""
+  if [[ -n "$repo" ]]; then
+    # shellcheck disable=SC2016 # expands on the workspace
+    repo=$(remote 60 'case $1 in "~/"*) set -- "$HOME/${1#"~/"}";; esac; cd "$1" 2>/dev/null && pwd -P' "$repo") \
+      && [[ -n "$repo" ]] || die "repo not found on $machine"
+    # Fetch just what the run needs: a full fetch of a stale big clone can take many minutes.
+    if [[ "$ref" == origin/* ]]; then
+      # shellcheck disable=SC2016
+      remote 600 'git -C "$1" fetch -q origin "+refs/heads/$2:refs/remotes/origin/$2"' "$repo" "${ref#origin/}"
+    else
+      # shellcheck disable=SC2016
+      remote 600 'git -C "$1" cat-file -e "$2^{commit}" 2>/dev/null || git -C "$1" fetch -q origin "$2"' "$repo" "$ref"
+    fi || die "couldn't fetch $ref on $machine"
     # shellcheck disable=SC2016
-    remote 300 'git -C "$1" worktree add -q -b "$2" "$3" "$4"' "$repo" "$write" "$worktree" "$sha" || die "couldn't make worktree on branch $write"
-  else
-    # shellcheck disable=SC2016
-    remote 300 'git -C "$1" worktree add -q --detach "$2" "$3"' "$repo" "$worktree" "$sha" || die "couldn't make worktree at $sha"
+    sha=$(remote 60 'git -C "$1" rev-parse --verify --quiet "$2^{commit}"' "$repo" "$ref") || die "$ref doesn't resolve on $machine"
+    worktree="$(dirname "$repo")/$(basename "$repo")-worktrees/rt-$id"
+    if [[ -n "$write" ]]; then
+      # shellcheck disable=SC2016
+      remote 300 'git -C "$1" worktree add -q -b "$2" "$3" "$4"' "$repo" "$write" "$worktree" "$sha" || die "couldn't make worktree on branch $write"
+    else
+      # shellcheck disable=SC2016
+      remote 300 'git -C "$1" worktree add -q --detach "$2" "$3"' "$repo" "$worktree" "$sha" || die "couldn't make worktree at $sha"
+    fi
+    made_wt=true
   fi
   # shellcheck disable=SC2016
   remote 60 'mkdir -p "$(dirname "$1")" && mkdir -m 700 "$1" && mkdir "$1/inputs" "$1/out"' "$run" || die "couldn't make a fresh $run"
-  for f in "${inputs[@]}"; do
+  made_run=true
+  for f in ${inputs[@]+"${inputs[@]}"}; do
     # shellcheck disable=SC2094 # reads the laptop file, writes the workspace copy
     hc file write --on "$machine" "$run/inputs/$(basename "$f")" <"$f" >/dev/null || die "couldn't copy $f"
   done
 
   omp_args=()
   local def front tools level config model_note=""
-  if [[ -n "$agent" ]]; then
-    # The agent's definition: Saje's own, else omp's bundled ones (unpacked once per machine).
+  # The agent's definition: Saje's own, else omp's bundled ones (unpacked once per machine).
+  # shellcheck disable=SC2016
+  def=$(remote 120 'f=$HOME/.omp/agent/agents/$1.md; d=$HOME/.local/state/remote-task/agents
+    # Unpack into a temporary folder and publish it whole, so a parallel spawn never sees half of it.
+    [ -f "$f" ] || { [ -d "$d" ] || { t=$(mktemp -d "$d.XXXXXX") && "$2" agents unpack --force --dir "$t" >/dev/null 2>&1 && mv "$t" "$d" 2>/dev/null; rm -rf "$t"; }; f=$d/$1.md; }
+    cat "$f"' "$agent" "$omp") \
+    || die "no agent named $agent on $machine"
+  front=$(awk 'NR==1 && /^---$/ {f=1; next} f && /^---$/ {exit} f' <<<"$def")
+  awk 'NR==1 && /^---$/ {f=1; next} f && /^---$/ {f=0; b=1; next} b' <<<"$def" \
+    | hc file write --on "$machine" "$run/agent.md" >/dev/null || die "couldn't write the agent prompt"
+  omp_args+=(--append-system-prompt "$run/agent.md")
+  tools=$(agent_tools "$front")
+  [[ -n "$tools" ]] && omp_args+=(--tools "$tools")
+  if [[ -z "$model" ]]; then
+    # Same precedence as the local task tool: task.agentModelOverrides, then the agent's own model.
     # shellcheck disable=SC2016
-    def=$(remote 120 'f=$HOME/.omp/agent/agents/$1.md; [ -f "$f" ] || { d=$HOME/.local/state/remote-task/agents; [ -d "$d" ] || "$2" agents unpack --dir "$d" >/dev/null 2>&1; f=$d/$1.md; }; cat "$f"' "$agent" "$omp") \
-      || die "no agent named $agent on $machine"
-    front=$(awk 'NR==1 && /^---$/ {f=1; next} f && /^---$/ {exit} f' <<<"$def")
-    awk 'NR==1 && /^---$/ {f=1; next} f && /^---$/ {f=0; b=1; next} b' <<<"$def" \
-      | hc file write --on "$machine" "$run/agent.md" >/dev/null || die "couldn't write the agent prompt"
-    omp_args+=(--append-system-prompt "$run/agent.md")
-    tools=$(agent_tools "$front")
-    [[ -n "$tools" ]] && omp_args+=(--tools "$tools")
-    if [[ -z "$model" ]]; then
-      # Same precedence as the local task tool: task.agentModelOverrides, then the agent's own model.
-      # shellcheck disable=SC2016
-      config=$(remote 30 'cat "$HOME/.omp/agent/config.yml" 2>/dev/null || true')
-      model=$(awk -v a="$agent" '/^  agentModelOverrides:/ {o=1; next} o && /^    [^ ]/ { k=$1; sub(/:$/, "", k); if (k == a) { print $2; exit } next } o {o=0}' <<<"$config")
-      [[ -n "$model" ]] || model=$(awk '/^model: [^@-]/ {sub(/^model: /, ""); print; exit}' <<<"$front")
-      level=$(awk '/^thinking(Level)?: / {sub(/^thinking(Level)?: /, ""); print; exit}' <<<"$front")
-      [[ -n "$model" && -n "$level" && "$model" != *:* && "$level" != auto ]] && model="$model:$level"
-    fi
+    config=$(remote 30 'cat "$HOME/.omp/agent/config.yml" 2>/dev/null || true')
+    model=$(awk -v a="$agent" '/^  agentModelOverrides:/ {o=1; next} o && /^    [^ ]/ { k=$1; sub(/:$/, "", k); if (k == a) { print $2; exit } next } o {o=0}' <<<"$config")
+    [[ -n "$model" ]] || model=$(awk '/^model: [^@-]/ {sub(/^model: /, ""); print; exit}' <<<"$front")
+    level=$(awk '/^thinking(Level)?: / {sub(/^thinking(Level)?: /, ""); print; exit}' <<<"$front")
+    [[ -n "$model" && -n "$level" && "$model" != *:* && "$level" != auto ]] && model="$model:$level"
   fi
   if [[ -n "$model" ]]; then
     # A model the machine's omp doesn't have would end the run at once; use its default instead.
@@ -202,13 +227,17 @@ cmd_spawn() {
     fi
   fi
 
+  # shellcheck disable=SC2016 # backticks are Markdown here
+  if [[ -z "$repo" ]]; then where=$(printf -- '- Working folder: `%s` (no repo checked out; clone into it if you need one).' "$run")
+  elif [[ -n "$write" ]]; then where=$(printf -- '- Worktree: `%s` at commit `%s`, on branch `%s`. Work only there; commit and push your branch.' "$worktree" "$sha" "$write")
+  else where=$(printf -- '- Worktree: `%s` at commit `%s`. Leave it unchanged.' "$worktree" "$sha"); fi
   { cat <<EOF
 # Remote subagent run $id
 
 You are a subagent on Datadog Workspace \`$machine\`, working for an orchestrator on Saje's laptop.
 Only this brief, the worktree and the input files reach you; you can't see the laptop or its files.
 
-- Worktree: \`$worktree\` at commit \`$sha\`${write:+, on branch \`$write\`}. $( [[ -n "$write" ]] && echo "Work only there; commit and push your branch." || echo "Leave it unchanged." )
+$where
 - Inputs: \`$run/inputs/\`.
 - **Your final reply is the result:** the orchestrator gets it word for word, so make it complete
   and self-contained. If your tools can write files, files for the orchestrator go in
@@ -222,6 +251,7 @@ EOF
     cat "$brief"; } | hc file write --on "$machine" "$run/brief.md" >/dev/null || die "couldn't copy the brief"
 
   start || die "hc run failed on $machine"
+  launched=true
   save || die "couldn't record run $id (it's running as $target on $machine)"
   echo "id=$id machine=$machine target=$target sha=$sha worktree=$worktree"
   [[ -z "$model_note" ]] || echo "note: $model_note"
@@ -231,7 +261,7 @@ cmd_status() { load "$1"; run_status; }
 
 cmd_collect() {
   load "$1"
-  local st ok=true f files
+  local st ok=true f files tmp
   st=$(run_status)
   case "$st" in
     running|unreachable) echo "$st: $target" >&2; exit 3 ;;
@@ -241,16 +271,16 @@ cmd_collect() {
   remote 60 'cat "$1/answer.md"' "$run" || { ok=false; echo "couldn't read the answer from $machine" >&2; }
   mkdir -p "$reg/$id/out"
   # shellcheck disable=SC2016
-  files=$(remote 60 'cd "$1/out" && for f in *; do [ -f "$f" ] && [ ! -L "$f" ] && printf "%s\n" "$f"; done; true' "$run") \
+  files=$(remote 60 'cd "$1/out" || exit 1; for f in *; do [ -f "$f" ] && [ ! -L "$f" ] && printf "%s\n" "$f"; done; exit 0' "$run") \
     || { ok=false; echo "couldn't list out/ on $machine" >&2; }
   while IFS= read -r f; do
     [[ -n "$f" ]] || continue
     # Only plain names land in out/: a path or a dot name could reach the sourced record.
     name_ok "$f" || { ok=false; echo "skipped out file with an unsafe name: $f" >&2; continue; }
-    if hc file read --on "$machine" "$run/out/$f" </dev/null >"$reg/$id/out/.$f.tmp"; then
-      mv -f "$reg/$id/out/.$f.tmp" "$reg/$id/out/$f"
+    tmp=$(mktemp "$reg/$id/out/.copy.XXXXXX") || { ok=false; continue; }
+    if hc file read --on "$machine" "$run/out/$f" </dev/null >"$tmp" && mv -f "$tmp" "$reg/$id/out/$f"; then :
     else
-      rm -f "$reg/$id/out/.$f.tmp"; ok=false; echo "couldn't copy out/$f" >&2
+      rm -f "$tmp"; ok=false; echo "couldn't copy out/$f" >&2
     fi
   done <<<"$files"
   [[ -n "$(ls -A "$reg/$id/out")" ]] && echo "(out files: $reg/$id/out/)" >&2
@@ -263,6 +293,9 @@ cmd_resume() {
   load "$1"
   case "$(run_status)" in lost|failed:*) ;; *) die "$id is still running, unreachable, or already done" ;; esac
   hc rm "$target" </dev/null >/dev/null 2>&1
+  # The new attempt must not be judged by the old one's exit code or answer.
+  # shellcheck disable=SC2016
+  remote 60 'rm -f "$1/exit" "$1/answer.md"' "$run" || die "couldn't reset $run on $machine"
   start || die "hc run failed on $machine"
   save || die "couldn't record the new target $target for $id"
   echo "id=$id machine=$machine target=$target"
@@ -271,10 +304,21 @@ cmd_resume() {
 cmd_rm() {
   load "$1"
   local ok=true
-  hc kill "$target" </dev/null >/dev/null 2>&1; hc rm "$target" </dev/null >/dev/null 2>&1
-  # shellcheck disable=SC2016
-  remote 120 '[ ! -e "$1" ] || git -C "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/.." worktree remove --force "$1"' "$worktree" \
-    || { ok=false; echo "worktree left in place on $machine: $worktree" >&2; }
+  local state=""
+  hc kill "$target" </dev/null >/dev/null 2>&1
+  # A writer still running would keep editing a worktree that's being deleted.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    state=$(hc ls --all --json </dev/null | jq -r --arg a "$target" '.terminals[] | select(.address == $a) | .state') || state=unknown
+    [[ "$state" == live || "$state" == unknown ]] || break
+    sleep 1
+  done
+  [[ "$state" != live && "$state" != unknown ]] || die "$target is still running or Herdr can't say; kept everything for $id"
+  hc rm "$target" </dev/null >/dev/null 2>&1
+  if [[ "$worktree" != "$run" ]]; then
+    # shellcheck disable=SC2016
+    remote 120 '[ ! -e "$1" ] || git -C "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/.." worktree remove --force "$1"' "$worktree" \
+      || { ok=false; echo "worktree left in place on $machine: $worktree" >&2; }
+  fi
   # shellcheck disable=SC2016
   remote 60 'rm -rf "$1"' "$run" || { ok=false; echo "run folder left in place on $machine: $run" >&2; }
   $ok || die "kept the record for $id; run rm again once $machine answers"

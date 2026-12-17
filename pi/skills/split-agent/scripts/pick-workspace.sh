@@ -47,7 +47,7 @@ if [[ -n "$release" ]]; then
   [[ "$release" =~ ^[A-Za-z0-9._-]+$ && "$release" != .* ]] || { echo "bad --release id: $release" >&2; exit 64; }
   mkdir -p "$state" && chmod 700 "$state"
   acquire
-  rm -f "$reservations"/*/"$release"
+  rm -f "$reservations"/*/"$release" || { echo "couldn't release $release" >&2; exit 2; }
   exit 0
 fi
 [[ -n "$id" && "$id" =~ ^[A-Za-z0-9._-]+$ && "$id" != .* ]] || { echo "usage: pick-workspace.sh --reserve <id> [--machines ...] [--cap N]" >&2; exit 64; }
@@ -92,7 +92,10 @@ pick_connected() {
   done
 }
 
-reserve() { mkdir -p "$reservations/$1" && : >"$reservations/$1/$id"; echo "$1"; exit 0; }
+reserve() {
+  if ! { mkdir -p "$reservations/$1" && : >"$reservations/$1/$id"; }; then echo "couldn't record the reservation on $1" >&2; exit 2; fi
+  echo "$1"; exit 0
+}
 
 refresh
 if [[ -z "$machines" ]]; then

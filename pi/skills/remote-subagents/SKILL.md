@@ -18,21 +18,21 @@ This is the default. Use the local `task` tool only when the spawn's branch belo
 | Prod, a laptop-only login, or a laptop-only tool | local |
 | Your `agent://` or `local://` URLs, or files it writes for you to read | **remote**: copy inputs with `--input`, take files back from `out/` |
 
-`remote-task.sh` exits 2 (no workspace reachable, nothing launched) or 4 (every workspace at its cap): use the local `task` tool for that spawn and say so in your report. That's the backup, not a second default.
+**Backup:** when `spawn` exits nonzero, nothing is left running (it undoes its own worktree and reservation). Exit 2 (no workspace reachable), 4 (every workspace at its cap) or 1 (that workspace couldn't set the run up: its message says why): use the local `task` tool for that spawn and say so in your report. That's the backup, not a second default. A message about broken commit signing goes under **Needs you** for Saje.
 
 ## 2. Spawn
 Write each brief like a `task` brief: self-contained, since the subagent sees only the brief, its worktree and its inputs. Then, from a laptop Herdr terminal:
 
 ```sh
 ~/.pi/agent/skills/remote-subagents/scripts/remote-task.sh spawn --slug <kebab> --brief <file> \
-  --repo '~/dd/<repo>' --ref <sha | origin/<branch>> [--write saje/<branch>] [--agent <name>] \
+  [--repo '~/dd/<repo>' --ref <sha | origin/<branch>> [--write saje/<branch>]] [--agent <name>] \
   [--model <provider/model[:level]>] [--input <laptop file>]... [--machines ws,ws2] [--cap 4]
 ```
 
-- **`--ref` pins the exact commit.** Pass the SHA you mean, or `origin/<branch>` right after pushing. The subagent works at the SHA the spawn prints, never at a moving branch.
+- **`--ref` pins the exact commit.** Pass the SHA you mean, or `origin/<branch>` right after pushing. The subagent works at the SHA the spawn prints, never at a moving branch. Leave out `--repo` and `--ref` for work that needs no checkout (web or Datadog research); the run then works in an empty folder.
 - **`--write`** gives a writer its own new branch in its own worktree; it commits and pushes there. Readers get a detached worktree. Two writers never share one.
-- **`--agent`** applies an agent's prompt, model and tools as the local task tool would (`coder`, `reviewer`, `scout`, `bzl`, …). A model the workspace lacks falls back to omp's default; the spawn prints a `note:` when that happens.
-- **Fan-out:** one spawn per item, all started before you wait. Repos on the workspaces: `~/dd/dd-source`, `~/dd/cloud-inventory`, `~/dd/consul-config`.
+- **`--agent`** applies an agent's prompt, model and tools as the local task tool would (`coder`, `reviewer`, `scout`, `bzl`, …); without it the run is omp's `task` worker, the local task tool's default. A model the workspace lacks falls back to omp's default; the spawn prints a `note:` when that happens.
+- **Fan-out:** one spawn per item, all started before you wait. Repos on the workspaces: `~/dd/dd-source`, `~/dd/cloud-inventory`, `~/dd/consul-config` (`~/dd` links to `~/go/src/github.com/DataDog`).
 - A spawn takes 1-2 minutes (fetch plus a fresh worktree), so batch the spawns, then end your turn.
 
 ## 3. Collect
@@ -42,6 +42,6 @@ Each `<hc>… exited …</hc>` note names a run. Then:
 remote-task.sh collect <id>   # prints the result; out/ files land in ~/.local/state/remote-task/<id>/out/
 ```
 
-Collect exits 3 while it's still running, 5 when its terminal ended before omp did, and 1 when omp exited with an error (`resume <id>` starts either again in the same worktree; a writer's `started` file makes it carry on). Treat the note as a wake-up only: the result counts once `collect` exits 0. Check a writer's claims the way you'd check a local subagent's: read the branch it pushed.
+Collect exits 3 while it's still running or its workspace doesn't answer, 5 when its terminal ended before omp did, and 1 when omp exited with an error or a copy failed (the terminal is kept; collect again). `resume <id>` restarts a lost or failed run in the same worktree; a writer's `started` file makes it carry on. Treat the note as a wake-up only: the result counts once `collect` exits 0. Check a writer's claims the way you'd check a local subagent's: read the branch it pushed.
 
-When you're done with a run: `remote-task.sh rm <id>` ends it if still live and removes its worktree, run folder and laptop `out/` copy (save what you need first); pushed branches stay.
+When you're done with a run: `remote-task.sh rm <id>` ends it and, once Herdr confirms it stopped, removes its worktree, run folder and laptop `out/` copy (save what you need first); pushed branches stay. If the workspace doesn't answer, `rm` keeps the record so you can run it again.
