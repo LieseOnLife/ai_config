@@ -58,7 +58,7 @@ while IFS= read -r address; do
 done <<<"$addresses"
 if (( dry )); then echo 'would start Oncall role sentinel'; exit 0; fi
 [[ -r $brief ]] || { echo 'Oncall: sentinel brief is not readable' >&2; exit 1; }
-result=$("$launcher" --host herdr --agent omp --model ai-gw-logical/glm-5-3-flash:low --brief "$brief" --name '🎻 Oncall roles' --folder "$HOME" --new-space Oncall) || exit 1
+result=$("$launcher" --host herdr --agent omp --model ai-gw-logical/glm-5-3-flash:low --brief "$brief" --name '🎻 Oncall roles' --folder "$HOME" --new-space '🌧️ Oncall') || exit 1
 target=${result##*target=}; target=${target%% *}
 [[ -n $target && $target != "$result" ]] || { echo "Oncall: sentinel launcher returned no target: $result" >&2; exit 1; }
 hc label "$target" workstreams.role=sentinel workstreams.project=Oncall </dev/null >/dev/null || exit 1

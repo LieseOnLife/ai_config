@@ -57,7 +57,7 @@ if [[ "$existing" == project:* ]]; then echo "Oncall project slot held by non-On
 if [[ -n "$existing" ]]; then echo "Oncall already live: ${existing#oncall:}"; exit 0; fi
 [[ -r "$HOME/.omp/agent/orchestrator.yml" ]] || { echo 'Oncall: orchestrator config is not readable' >&2; exit 1; }
 if (( dry )); then echo 'would start Oncall orchestrator'; exit 0; fi
-space=$(jq -r '.space // "Oncall"' "$state/window.json")
+space=$(jq -r '.space // "🌧️ Oncall"' "$state/window.json")
 brief=$HOME/.local/state/split/oncall-orchestrator.md
 cat >"$brief" <<EOF
 # Oncall orchestrator
