@@ -11,6 +11,7 @@
 # Jira uses the MCP data envelope and PRs use the gh search array. Fixture pages may be arrays.
 set -uo pipefail
 # shellcheck source=terminal-state.sh
+# shellcheck source-path=SCRIPTDIR source=terminal-state.sh
 source "$(dirname "${BASH_SOURCE[0]}")/terminal-state.sh"
 
 state='' dry=0 once=0 interval=180 ack_id=''

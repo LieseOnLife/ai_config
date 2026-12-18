@@ -3,6 +3,7 @@
 # ONCALL_STATE_DIR and ONCALL_OPEN_TAB allow isolated supervisor tests.
 set -uo pipefail
 # shellcheck source=terminal-state.sh
+# shellcheck source-path=SCRIPTDIR source=terminal-state.sh
 source "$(dirname "$0")/terminal-state.sh"
 state=${ONCALL_STATE_DIR:-$HOME/.local/state/oncall}
 launcher=${ONCALL_OPEN_TAB:-$HOME/.pi/agent/skills/split-agent/scripts/open-tab.sh}
