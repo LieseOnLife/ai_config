@@ -282,9 +282,13 @@ cp "$tmp/roles/window.json" "$tmp/roles-before-none"
 role_fixture 'None'
 ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'None topic'
 cmp -s "$tmp/roles-before-none" "$tmp/roles/window.json" || fail 'None topic overwrote roles'
+cp "$tmp/roles/window.json" "$tmp/roles-before-vacated"
+role_fixture ':desktop_computer: IH: None :govcloud: ITAR: <@U01D2L9K04T>'
+ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'IH None topic'
+jq -e '.roles.ih.confirmed == false and .roles.itar.confirmed == true' "$tmp/roles/window.json" >/dev/null || fail 'IH: None did not clear IH while keeping ITAR'
 role_fixture 'IH: <@UOTHER> ITAR: None'
 ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'partial topic'
-jq -e '(.roles.ih.confirmed | not) and .roles.itar.confirmed' "$tmp/roles/window.json" >/dev/null || fail 'absent role overwritten'
+jq -e '(.roles.ih.confirmed | not) and (.roles.itar.confirmed | not)' "$tmp/roles/window.json" >/dev/null || fail 'another holder or None did not clear the role'
 role_fixture 'IH: <@U01D2L9K04T> ITAR: <@U01D2L9K04T>'
 role_week=$(date -v-2d +%F)
 mkdir -p "$tmp/roles/$role_week"

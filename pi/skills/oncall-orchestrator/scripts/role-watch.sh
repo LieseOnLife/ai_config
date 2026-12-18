@@ -26,8 +26,10 @@ update_topic() {
   # Extract only the fixed channel's Topic line; never log, execute or forward it.
   topic=$(jq -er '.results | split("### Result ") | map(select(test("(?m)^Name: #cloud-accounts-support$") and test("(?m)^Permalink: \\[link\\]\\(https://[^/]+/archives/C08MPTABY23\\)$"))) | if length == 1 then .[0] | split("\n") | map(select(startswith("Topic: "))) | if length == 1 then .[0] else error("missing or ambiguous topic") end else error("missing or ambiguous channel") end' <<<"$response" 2>/dev/null) || return 1
   ih=false; itar=false; have_ih=false; have_itar=false
-  if grep -Eq '(^|[[:space:]])IH:[[:space:]]*<@[^>]+>' <<<"$topic"; then have_ih=true; fi
-  if grep -Eq '(^|[[:space:]])ITAR:[[:space:]]*<@[^>]+>' <<<"$topic"; then have_itar=true; fi
+  # A role field that is present but names someone else or `None` means Saje doesn't hold it;
+  # only a topic with no such field at all leaves the recorded role alone.
+  if grep -Eq '(^|[[:space:]])IH:[[:space:]]*[^[:space:]]' <<<"$topic"; then have_ih=true; fi
+  if grep -Eq '(^|[[:space:]])ITAR:[[:space:]]*[^[:space:]]' <<<"$topic"; then have_itar=true; fi
   if grep -Eq '(^|[[:space:]])IH:[[:space:]]*<@U01D2L9K04T(\|[^>]*)?>([[:space:]]|$)' <<<"$topic"; then ih=true; fi
   if grep -Eq '(^|[[:space:]])ITAR:[[:space:]]*<@U01D2L9K04T(\|[^>]*)?>([[:space:]]|$)' <<<"$topic"; then itar=true; fi
   [[ $have_ih == true || $have_itar == true ]] || return 0
