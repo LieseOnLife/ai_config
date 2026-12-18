@@ -15,7 +15,7 @@ project=Oncall              # the project's actual name
 hc label "$HC_TERMINAL_ID" workstreams.role=orchestrator "workstreams.kind=$kind" "workstreams.project=$project"
 ```
 
-Use the literal kind `oncall` or `project`; project is the actual project name (Oncall uses `Oncall`). Make the tab name contain 🎻; labels, not the name, determine recognition. Name the space with the project's emoji, as its project note and its sidebar project are named (`🌧️ Oncall`, `🤖 Wiki`, `🐑 Herdr Workstreams`); every worker space starts with that same name, so the sidebar nests it under the project. Before starting another orchestrator, search `hc ls --json --label workstreams.role=orchestrator --label 'workstreams.project=<project name>'`. There is at most one live orchestrator per project; kind describes its job, not a separate slot. Oncall has one global Oncall orchestrator; report its address instead of starting another.
+Use the literal kind `oncall` or `project`; project is the actual project name (Oncall uses `Oncall`). Make the tab name contain 🎻; labels, not the name, determine recognition. Name the space with the project's emoji, as its project note and its sidebar project are named (`📟 Oncall`, `🤖 Wiki`, `🐑 Herdr Workstreams`); every worker space starts with that same name, so the sidebar nests it under the project. Before starting another orchestrator, search `hc ls --json --label workstreams.role=orchestrator --label 'workstreams.project=<project name>'`. There is at most one live orchestrator per project; kind describes its job, not a separate slot. Oncall has one global Oncall orchestrator; report its address instead of starting another.
 
 ## Receiving work
 
@@ -23,7 +23,7 @@ When Saje or a peer gives you work, record the request in the project note. Dele
 
 ## Place workers
 
-Use `split-agent`'s `open-tab.sh` only for long-lived item owners, with a new space named `<project space>: <item>` (for example `🌧️ Oncall: CLOUDA-6318 <short title>`). A cloud-inventory PR worker needs its own cloud-inventory worktree. Reserve a workspace using `~/.pi/agent/skills/split-agent/scripts/pick-workspace.sh --reserve <slug>`, pass its result to `open-tab.sh --machine`, and release the reservation after the terminal is live. Follow `split-agent` for workspace worktrees and failures. Run on the laptop if the worker needs the Obsidian app or vault beyond the synced notes, the omp session archive, prod access, or Saje's interactive logins. If no workspace is available or has room, start it on the laptop and say so in the report; include any printed signing fix under **Needs you**.
+Use `split-agent`'s `open-tab.sh` only for long-lived item owners, with a new space named `<project space>: <item>` (for example `📟 Oncall: CLOUDA-6318 <short title>`). A cloud-inventory PR worker needs its own cloud-inventory worktree. Reserve a workspace using `~/.pi/agent/skills/split-agent/scripts/pick-workspace.sh --reserve <slug>`, pass its result to `open-tab.sh --machine`, and release the reservation after the terminal is live. Follow `split-agent` for workspace worktrees and failures. Run on the laptop if the worker needs the Obsidian app or vault beyond the synced notes, the omp session archive, prod access, or Saje's interactive logins. If no workspace is available or has room, start it on the laptop and say so in the report; include any printed signing fix under **Needs you**.
 
 For all other subagents, including writers, follow `remote-subagents` and its workspace default.
 
