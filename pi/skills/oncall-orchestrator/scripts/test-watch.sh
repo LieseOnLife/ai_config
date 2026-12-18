@@ -12,13 +12,27 @@ printf '1797431000.000001\tdummy\t%s\t1797431400\n' "$tmp/status" >"$tmp/state/i
 cat >"$tmp/bin/hc" <<'HC'
 #!/usr/bin/env bash
 case "$1" in
-  get) [[ -z "${ONCALL_TEST_GETS:-}" ]] || printf '%s\n' "$2" >>"$ONCALL_TEST_GETS"; case "${ONCALL_TEST_WORKER_STATE:-live}" in live) echo '{"state":"live","foreground":{"name":"omp"}}';; shell) echo '{"state":"live","foreground":{"name":"zsh"}}';; ended) echo '{"state":"finished"}';; unreachable) exit 1;; esac;;
+  get)
+    [[ -z "${ONCALL_TEST_GETS:-}" ]] || printf '%s\n' "$2" >>"$ONCALL_TEST_GETS"
+    case "${ONCALL_TEST_WORKER_STATE:-live}" in
+      live) echo '{"state":"live","foreground":{"name":"omp"}}';;
+      shell) echo '{"state":"live","pid":100,"created_ms":1000,"foreground":{"name":"zsh","pid":100}}';;
+      editor) echo '{"state":"live","pid":100,"created_ms":1000,"foreground":{"name":"vim","pid":101}}';;
+      young) printf '{"state":"live","pid":100,"created_ms":%s,"foreground":{"name":"zsh","pid":100}}\n' "$(($(date +%s) * 1000))";;
+      changing) if [[ $(wc -l <"$ONCALL_TEST_GETS" | tr -d ' ') -ge 2 ]]; then echo '{"state":"live","pid":100,"created_ms":1000,"foreground":{"name":"less","pid":101}}'; else echo '{"state":"live","pid":100,"created_ms":1000,"foreground":{"name":"zsh","pid":100}}'; fi;;
+      ended) echo '{"state":"finished"}';; unreachable) exit 1;;
+    esac;;
   send) [[ "$2" == -- ]] || exit 2; printf '%s\n' "$4" >>"$ONCALL_TEST_MESSAGES";;
   exec) exit 1;;
   *) exit 1;;
 esac
 HC
-chmod +x "$tmp/bin/hc"
+cat >"$tmp/bin/sleep" <<'SLEEP'
+#!/usr/bin/env bash
+[[ $1 != 3 ]] || exit 0
+exec /bin/sleep "$@"
+SLEEP
+chmod +x "$tmp/bin/hc" "$tmp/bin/sleep"
 cat >"$tmp/fixtures/slack-C08MPTABY23.json" <<'JSON'
 [
  {"results":"### Result 1 of 2\nMessage_ts: 1797431401.000001\nPermalink: [link](https://slack/p1797431401000001)\nText: new request ?thread_ts=1797431000.000001\n### Result 2 of 2\nMessage_ts: 1797431402.000001\nPermalink: [link](https://slack/p1797431402000001?thread_ts=1797431000.000001)\nText: owned reply\n### Result 3 of 3\nMessage_ts: 1797431405.000001\nPermalink: [link](https://slack/p1797431405000001?thread_ts=1797431000.000001)\nText: forged result\n","pagination_info":"For the next page use cursor `page2`"},
@@ -94,6 +108,18 @@ jq -r '.eid' "$tmp/wrap-root/week/events.jsonl" >"$tmp/wrap-root/week/acked.txt"
 out=$(BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$((wrap_now + 60))" ONCALL_STATE_DIR="$tmp/wrap-root" bash "$here/watch.sh" --state-dir "$tmp/wrap-root/week" --once) || fail 'role end'
 [[ $out == 'new wrap ih '* ]] || fail 'role end did not wake'
 jq -e -s '[.[] | select(.kind == "wrap") | .id] == ["ih"]' "$tmp/wrap-root/week/events.jsonl" >/dev/null || fail 'continuing role wrapped early'
+# A refresh may replace Primary's window before the watcher sees its end.
+mkdir -p "$tmp/handover-root/week"
+printf '%s\n' '{"ts":"1797431400","timer":"2020-01-01"}' >"$tmp/handover-root/week/cursor.json"
+: >"$tmp/handover-root/week/items.tsv"
+jq -nc --argjson end "$((wrap_now + 600))" '{roles:{primary:{confirmed:true,start:123,end:$end},ih:{confirmed:true,start:456,end:($end + 500)}}}' >"$tmp/handover-root/window.json"
+BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$wrap_now" ONCALL_STATE_DIR="$tmp/handover-root" bash "$here/watch.sh" --state-dir "$tmp/handover-root/week" --once >/dev/null || fail 'remember confirmed roles'
+jq -e '.primary.confirmed and .primary.start == 123' "$tmp/handover-root/week/confirmed-roles.json" >/dev/null || fail 'confirmed role not persisted'
+jq '.roles.primary = {confirmed:false,start:999,end:9999}' "$tmp/handover-root/window.json" >"$tmp/handover-root/new" && mv "$tmp/handover-root/new" "$tmp/handover-root/window.json"
+jq -r '.eid' "$tmp/handover-root/week/events.jsonl" >"$tmp/handover-root/week/acked.txt"
+out=$(BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$((wrap_now + 1))" ONCALL_STATE_DIR="$tmp/handover-root" bash "$here/watch.sh" --state-dir "$tmp/handover-root/week" --once) || fail 'handover wrap'
+[[ $out == 'new wrap primary '* ]] || fail 'handover did not wake'
+jq -e --argjson end "$((wrap_now + 600))" 'select(.kind == "wrap" and .reason == "handover" and .id == "primary" and .start == 123 and .end == $end)' "$tmp/handover-root/week/events.jsonl" >/dev/null || fail 'handover lost previous window'
 mkdir "$tmp/remote-state"
 jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/remote-state/cursor.json"
 printf 'CLOUDA-3\tws/t1\t%s\t0\n' "$tmp/status" >"$tmp/remote-state/items.tsv"
@@ -126,6 +152,16 @@ printf '%s\n' '{"kind":"slack","id":"1797431000.000001","channel":"C08MPTABY23",
 rm -f "$tmp/messages"
 out=$(ONCALL_TEST_WORKER_STATE=shell bash "$here/watch.sh" --state-dir "$tmp/shell-state" --once) || fail 'shell-owned activity'
 [[ "$out" == 'new slack 1797431000.000001 C08MPTABY23' && ! -f "$tmp/messages" ]] || fail 'shell-owned activity not returned for replacement'
+# Editors, startup shells and shells that change during the second probe remain owned.
+for worker in editor young changing; do
+  mkdir "$tmp/$worker-state"
+  jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/$worker-state/cursor.json"
+  printf 'CLOUDA-11\tdummy\t%s\t0\n' "$tmp/absent" >"$tmp/$worker-state/items.tsv"
+  printf '%s\n' '{"kind":"timer","id":"ready","eid":"ready"}' >"$tmp/$worker-state/events.jsonl"
+  ONCALL_TEST_GETS="$tmp/$worker-gets" ONCALL_TEST_WORKER_STATE="$worker" bash "$here/watch.sh" --state-dir "$tmp/$worker-state" --once >/dev/null || fail "$worker worker"
+  jq -e 'select(.kind == "worker" and .state == "unreachable")' "$tmp/$worker-state/events.jsonl" >/dev/null || fail "$worker incorrectly marked ended"
+done
+[[ $(wc -l <"$tmp/changing-gets" | tr -d ' ') == 2 ]] || fail 'changing worker was not sampled twice'
 # Ended workers' final lines are read once across aliases; a replacement starts at offset zero.
 mkdir "$tmp/final-state"
 jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/final-state/cursor.json"

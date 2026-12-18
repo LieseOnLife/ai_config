@@ -2,6 +2,8 @@
 # Start at most one Oncall orchestrator during a confirmed role window.
 # ONCALL_STATE_DIR and ONCALL_OPEN_TAB allow isolated supervisor tests.
 set -uo pipefail
+# shellcheck source=terminal-state.sh
+source "$(dirname "$0")/terminal-state.sh"
 state=${ONCALL_STATE_DIR:-$HOME/.local/state/oncall}
 launcher=${ONCALL_OPEN_TAB:-$HOME/.pi/agent/skills/split-agent/scripts/open-tab.sh}
 dry=0
@@ -29,7 +31,7 @@ if [[ ${ONCALL_START_LOCKED:-0} != 1 && $dry == 0 ]]; then
   ' "$state/start.lock" "$BASH" "$0"
 fi
 find_existing() {
-  local listing oncall existing info address
+  local listing oncall existing info address terminal_status
   listing=$(hc ls --json --label workstreams.kind=oncall </dev/null) || return 1
   oncall=$(jq -ec '[.terminals[] | select(.state == "live") | .address]' <<<"$listing") || return 1
   listing=$(hc ls --json --label workstreams.role=orchestrator --label workstreams.project=Oncall </dev/null) || return 1
@@ -38,10 +40,13 @@ find_existing() {
   while IFS= read -r address; do
     [[ -n "$address" ]] || continue
     info=$(hc get "$address" --json </dev/null) || return 1
-    if jq -e '.state == "live" and .foreground.name == "omp"' <<<"$info" >/dev/null; then
-      printf 'oncall:%s\n' "$address"; return
-    fi
-    if (( ! dry )); then hc kill "$address" </dev/null >/dev/null || return 1; fi
+    terminal_status=$(terminal_state "$address" "$info") || return 1
+    case "$terminal_status" in
+      occupied) printf 'oncall:%s\n' "$address"; return;;
+      unknown) return 1;;
+      shell) if (( ! dry )); then hc kill "$address" </dev/null >/dev/null || return 1; fi;;
+      ended) ;;
+    esac
   done < <(jq -r '.[]' <<<"$oncall")
 }
 if ! existing=$(find_existing); then

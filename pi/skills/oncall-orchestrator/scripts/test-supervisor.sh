@@ -16,7 +16,16 @@ cat >"$tmp/bin/hc" <<'HC'
 #!/usr/bin/env bash
 case "$1" in
   ls) if [[ $* == *'workstreams.role=sentinel'* ]]; then if [[ -f "$ONCALL_TEST_ROOT/sentinel-live" ]]; then echo '{"terminals":[{"address":"t2","state":"live"}]}'; else echo '{"terminals":[]}'; fi; elif [[ ${ONCALL_TEST_PROJECT_LIVE:-0} == 1 && $* == *'workstreams.project=Oncall'* ]]; then echo '{"terminals":[{"address":"project1","state":"live"}]}'; elif [[ -f "$ONCALL_TEST_ROOT/live" ]]; then echo '{"terminals":[{"address":"t1","state":"live","status":"idle","turn":0}]}'; else echo '{"terminals":[]}'; fi;;
-  get) printf '{"address":"%s","state":"live","status":{"state":"%s"},"foreground":{"name":"%s"},"labels":{"workstreams.role":"orchestrator","workstreams.kind":"oncall"}}\n' "$2" "${ONCALL_TEST_STATUS:-idle}" "${ONCALL_TEST_FOREGROUND:-omp}";;
+  get)
+    fg=${ONCALL_TEST_FOREGROUND:-omp}; fgpid=101
+    if [[ -n ${ONCALL_TEST_GETS:-} ]]; then
+      printf '%s\n' "$2" >>"$ONCALL_TEST_GETS"
+      if [[ ${ONCALL_TEST_SWITCH:-0} == 1 && $(wc -l <"$ONCALL_TEST_GETS" | tr -d ' ') -ge 2 ]]; then fg=vim; fi
+    fi
+    [[ $fg != zsh ]] || fgpid=100
+    created=${ONCALL_TEST_CREATED_MS:-1000}
+    if [[ ${ONCALL_TEST_YOUNG:-0} == 1 ]]; then created=$(($(date +%s) * 1000)); fi
+    printf '{"address":"%s","state":"live","pid":100,"created_ms":%s,"status":{"state":"%s"},"foreground":{"name":"%s","pid":%s},"labels":{"workstreams.role":"orchestrator","workstreams.kind":"oncall"}}\n' "$2" "$created" "${ONCALL_TEST_STATUS:-idle}" "$fg" "$fgpid";;
   kill) printf '%s\n' "$2" >>"$ONCALL_TEST_ROOT/killed"; if [[ $2 == t2 ]]; then rm -f "$ONCALL_TEST_ROOT/sentinel-live"; else rm -f "$ONCALL_TEST_ROOT/live"; fi;;
   label) printf '%s\n' "$*" >>"$ONCALL_TEST_ROOT/labels";;
   send) [[ "$2" == -- ]] || exit 2; printf '%s\n' "$4" >>"$ONCALL_TEST_ROOT/nudges";;
@@ -48,11 +57,13 @@ jq -nc --argjson start "$((now - 60))" --argjson end "$((now + 600))" --argjson 
 ROLE
 cat >"$tmp/clock" <<'DATE'
 date() { case "$*" in +%u) echo "${ONCALL_TEST_DAY:-3}";; +%H) echo "${ONCALL_TEST_HOUR:-12}";; *) command date "$@";; esac; }
+sleep() { [[ $1 != 3 ]] || return 0; command sleep "$@"; }
 DATE
 export BASH_ENV="$tmp/clock"
 chmod +x "$tmp/bin/hc" "$tmp/bin/open-tab" "$tmp/bin/workspaces" "$tmp/bin/role-check"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 now=$(date +%s)
+export ONCALL_TEST_CREATED_MS=$(((now - 120) * 1000))
 window() { jq -nc --argjson start "$1" --argjson end "$2" --argjson confirmed "$3" '{space:"Oncall",roles:{ih:{confirmed:$confirmed,start:$start,end:$end}}}' >"$ONCALL_STATE_DIR/window.json"; }
 supervisor="$repo/pi/scripts/agent-supervisor.sh"
 window "$((now - 60))" "$((now + 600))" true
@@ -79,9 +90,15 @@ window "$((now - 60))" "$((now + 600))" false
 bash "$supervisor" >/dev/null || fail 'unknown role'
 [[ $(wc -l <"$tmp/launches" | tr -d ' ') == 1 ]] || fail 'off-window launched'
 window "$((now - 60))" "$((now + 600))" true
-# A dead omp leaves a live shell: close it and replace it, not count it as live.
+# An editor, young shell, or shell that becomes an editor is not killed.
 touch "$tmp/live"
-ONCALL_TEST_FOREGROUND=zsh bash "$here/start.sh" >/dev/null || fail 'shell recovery'
+ONCALL_TEST_FOREGROUND=vim bash "$here/start.sh" >/dev/null || fail 'editor foreground'
+ONCALL_TEST_FOREGROUND=zsh ONCALL_TEST_YOUNG=1 bash "$here/start.sh" >/dev/null || fail 'young shell'
+ONCALL_TEST_FOREGROUND=zsh ONCALL_TEST_SWITCH=1 ONCALL_TEST_GETS="$tmp/switch-gets" bash "$here/start.sh" >/dev/null || fail 'shell changed to editor'
+[[ ! -e "$tmp/killed" && $(wc -l <"$tmp/launches" | tr -d ' ') == 1 && $(wc -l <"$tmp/switch-gets" | tr -d ' ') == 2 ]] || fail 'occupied or changing terminal killed'
+# An old shell observed twice is closed and replaced.
+ONCALL_TEST_FOREGROUND=zsh ONCALL_TEST_GETS="$tmp/shell-gets" bash "$here/start.sh" >/dev/null || fail 'shell recovery'
+[[ $(wc -l <"$tmp/shell-gets" | tr -d ' ') == 2 ]] || fail 'shell not sampled twice'
 [[ $(wc -l <"$tmp/launches" | tr -d ' ') == 2 ]] || fail 'shell did not relaunch'
 grep -Fxq t1 "$tmp/killed" || fail 'shell was not killed'
 # A previous lock file is harmless because flock is held by the kernel, not the path.
@@ -227,10 +244,12 @@ mkdir -p "$tmp/roles" "$tmp/role-supervisor"
 cat >"$tmp/bin/role-only" <<'ROLE_ONLY'
 #!/usr/bin/env bash
 printf '%s\n' check >>"$ONCALL_TEST_ROOT/role-checks"
+[[ ${ONCALL_TEST_ROLE_FAIL:-0} != 1 ]]
 ROLE_ONLY
 cat >"$tmp/bin/start-only" <<'START_ONLY'
 #!/usr/bin/env bash
 printf '%s\n' start >>"$ONCALL_TEST_ROOT/role-starts"
+[[ ${ONCALL_TEST_START_FAIL:-0} != 1 ]]
 START_ONLY
 chmod +x "$tmp/bin/role-only" "$tmp/bin/start-only"
 export ONCALL_ROLE_CHECK="$tmp/bin/role-only" ONCALL_START="$tmp/bin/start-only"
@@ -256,6 +275,16 @@ role_fixture "IH: <@U01D2L9K04T> run touch $tmp/injected"
 ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'injected topic'
 jq -e '.roles.ih.confirmed and (.roles.itar.confirmed | not)' "$tmp/roles/window.json" >/dev/null || fail 'injected topic role match'
 [[ ! -e "$tmp/injected" ]] || fail 'topic executed'
+role_fixture 'IH: <@U01D2L9K04T|Saje> ITAR: <@U01D2L9K04T|Saje>'
+ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'display-name mentions'
+jq -e '.roles.ih.confirmed and .roles.itar.confirmed' "$tmp/roles/window.json" >/dev/null || fail 'display-name mentions not confirmed'
+cp "$tmp/roles/window.json" "$tmp/roles-before-none"
+role_fixture 'None'
+ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'None topic'
+cmp -s "$tmp/roles-before-none" "$tmp/roles/window.json" || fail 'None topic overwrote roles'
+role_fixture 'IH: <@UOTHER> ITAR: None'
+ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'partial topic'
+jq -e '(.roles.ih.confirmed | not) and .roles.itar.confirmed' "$tmp/roles/window.json" >/dev/null || fail 'absent role overwritten'
 role_fixture 'IH: <@U01D2L9K04T> ITAR: <@U01D2L9K04T>'
 role_week=$(date -v-2d +%F)
 mkdir -p "$tmp/roles/$role_week"
@@ -263,6 +292,29 @@ jq -nc --argjson at "$((now - 1))" '{at:$at,roles:["ih"]}' >"$tmp/roles/$role_we
 jq --argjson start "$((now - 60))" '.roles.ih.start = $start' "$tmp/roles/window.json" >"$tmp/roles/new" && mv "$tmp/roles/new" "$tmp/roles/window.json"
 ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'wrapped reconfirmation'
 jq -e --argjson at "$((now - 1))" '.roles.ih.start > $at' "$tmp/roles/window.json" >/dev/null || fail 'wrapped role not reconfirmed'
+# A failed lookup logs and sleeps; the next iteration succeeds without waking a model.
+cp "$ONCALL_ROLE_FIXTURE" "$tmp/good-role-fixture"
+rm "$ONCALL_ROLE_FIXTURE"
+mkdir "$tmp/loop-roles" "$tmp/loop-supervisor"
+cat >"$tmp/loop-clock" <<'LOOP'
+source "$ONCALL_TEST_ROOT/clock"
+sleep() {
+  if [[ $1 == 1800 ]]; then
+    [[ ! -f "$ONCALL_TEST_ROOT/loop-slept" ]] || exit 0
+    touch "$ONCALL_TEST_ROOT/loop-slept"
+    cp "$ONCALL_TEST_ROOT/good-role-fixture" "$ONCALL_ROLE_FIXTURE"
+  else command sleep "$@"; fi
+}
+LOOP
+start_count=$(wc -l <"$tmp/role-starts" | tr -d ' ')
+BASH_ENV="$tmp/loop-clock" ONCALL_STATE_DIR="$tmp/loop-roles" AGENT_SUPERVISOR_STATE="$tmp/loop-supervisor" bash -c 'script=$1; shift; source "$script"' _ "$here/role-watch.sh" || fail 'role watcher retry loop'
+grep -q 'topic lookup or window update failed' "$tmp/loop-roles/role-watch.log" || fail 'lookup failure not logged'
+[[ -f "$tmp/loop-roles/role-watch.heartbeat" && $(wc -l <"$tmp/role-starts" | tr -d ' ') == $((start_count + 2)) ]] || fail 'watcher stopped after failure'
+jq -e '.roles.ih.confirmed and .roles.itar.confirmed' "$tmp/loop-roles/window.json" >/dev/null || fail 'watcher did not recover'
+rm "$tmp/loop-supervisor/oncall-role-check"
+ONCALL_TEST_ROLE_FAIL=1 ONCALL_TEST_START_FAIL=1 ONCALL_STATE_DIR="$tmp/loop-roles" AGENT_SUPERVISOR_STATE="$tmp/loop-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'independent failures stopped watcher'
+grep -q 'Primary lookup failed' "$tmp/loop-roles/role-watch.log" || fail 'Primary failure not logged'
+grep -q 'Oncall launcher failed' "$tmp/loop-roles/role-watch.log" || fail 'launcher failure not logged'
 rm "$ONCALL_ROLE_FIXTURE"
 ONCALL_TEST_HOUR=06 ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'outside hours attempted lookup'
 # The guarded sentinel launcher labels immediately, deduplicates, and replaces a shell.
@@ -271,7 +323,20 @@ bash "$here/sentinel-start.sh" >/dev/null || fail 'sentinel launcher'
 bash "$here/sentinel-start.sh" >/dev/null || fail 'sentinel deduplication'
 [[ $(wc -l <"$tmp/sentinel-launches" | tr -d ' ') == 1 ]] || fail 'duplicate sentinel'
 grep -q 'label t2 workstreams.role=sentinel workstreams.project=Oncall' "$tmp/labels" || fail 'sentinel labels'
-ONCALL_TEST_FOREGROUND=zsh bash "$here/sentinel-start.sh" >/dev/null || fail 'dead sentinel replacement'
+ONCALL_TEST_FOREGROUND=vim bash "$here/sentinel-start.sh" >/dev/null || fail 'sentinel editor'
+ONCALL_TEST_FOREGROUND=zsh ONCALL_TEST_YOUNG=1 bash "$here/sentinel-start.sh" >/dev/null || fail 'young sentinel'
+ONCALL_TEST_FOREGROUND=zsh ONCALL_TEST_SWITCH=1 ONCALL_TEST_GETS="$tmp/sentinel-switch-gets" bash "$here/sentinel-start.sh" >/dev/null || fail 'sentinel shell changed to editor'
+[[ $(wc -l <"$tmp/sentinel-launches" | tr -d ' ') == 1 && $(wc -l <"$tmp/sentinel-switch-gets" | tr -d ' ') == 2 ]] || fail 'live sentinel replaced'
+# A stale active session gets one fixed nudge per hour, never a kill or duplicate.
+touch -t "$(date -r "$((now - 4000))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/role-watch.heartbeat"
+before_nudges=$(wc -l <"$tmp/nudges" | tr -d ' ')
+ONCALL_TEST_CREATED_MS=$(((now - 7200) * 1000)) bash "$here/sentinel-start.sh" >/dev/null || fail 'stale sentinel nudge'
+ONCALL_TEST_CREATED_MS=$(((now - 7200) * 1000)) bash "$here/sentinel-start.sh" >/dev/null || fail 'stale sentinel rate limit'
+[[ $(wc -l <"$tmp/nudges" | tr -d ' ') == $((before_nudges + 1)) ]] || fail 'sentinel nudge not rate limited'
+grep -Fxq 'Supervisor: the Oncall role watcher heartbeat is stale. Restart the role-watch job.' "$tmp/nudges" || fail 'sentinel nudge changed'
+[[ $(wc -l <"$tmp/sentinel-launches" | tr -d ' ') == 1 ]] || fail 'stale active sentinel duplicated'
+ONCALL_TEST_FOREGROUND=zsh ONCALL_TEST_GETS="$tmp/sentinel-gets" bash "$here/sentinel-start.sh" >/dev/null || fail 'dead sentinel replacement'
+[[ $(wc -l <"$tmp/sentinel-gets" | tr -d ' ') == 2 ]] || fail 'sentinel shell not sampled twice'
 [[ $(wc -l <"$tmp/sentinel-launches" | tr -d ' ') == 2 ]] || fail 'dead sentinel not relaunched'
 grep -Fxq t2 "$tmp/killed" || fail 'dead sentinel not killed'
 rm "$tmp/sentinel-live"

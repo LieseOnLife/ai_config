@@ -9,31 +9,39 @@ supervisor=${AGENT_SUPERVISOR_STATE:-$HOME/.local/state/agent-supervisor}
 check=${ONCALL_ROLE_CHECK:-$here/role-check.sh}
 start=${ONCALL_START:-$here/start.sh}
 mkdir -p "$state" "$supervisor" || exit 1
+role_log() { printf '%s %s\n' "$(date '+%F %T')" "$1" >>"$state/role-watch.log"; }
+update_topic() {
+  local response topic ih itar have_ih have_itar now days week week_start remaining end
+  if [[ -n ${ONCALL_ROLE_FIXTURE:-} ]]; then
+    response=$(cat "$ONCALL_ROLE_FIXTURE" 2>/dev/null) || return 1
+  else
+    response=$(mcp__slack_search_channels --keywords cloud-accounts-support --natural-language-query '' --limit 20 2>/dev/null) || return 1
+  fi
+  # Extract only the fixed channel's Topic line; never log, execute or forward it.
+  topic=$(jq -er '.results | split("### Result ") | map(select(test("(?m)^Name: #cloud-accounts-support$") and test("(?m)^Permalink: \\[link\\]\\(https://[^/]+/archives/C08MPTABY23\\)$"))) | if length == 1 then .[0] | split("\n") | map(select(startswith("Topic: "))) | if length == 1 then .[0] else error("missing or ambiguous topic") end else error("missing or ambiguous channel") end' <<<"$response" 2>/dev/null) || return 1
+  ih=false; itar=false; have_ih=false; have_itar=false
+  if grep -Eq '(^|[[:space:]])IH:[[:space:]]*<@[^>]+>' <<<"$topic"; then have_ih=true; fi
+  if grep -Eq '(^|[[:space:]])ITAR:[[:space:]]*<@[^>]+>' <<<"$topic"; then have_itar=true; fi
+  if grep -Eq '(^|[[:space:]])IH:[[:space:]]*<@U01D2L9K04T(\|[^>]*)?>([[:space:]]|$)' <<<"$topic"; then ih=true; fi
+  if grep -Eq '(^|[[:space:]])ITAR:[[:space:]]*<@U01D2L9K04T(\|[^>]*)?>([[:space:]]|$)' <<<"$topic"; then itar=true; fi
+  [[ $have_ih == true || $have_itar == true ]] || return 0
+  now=$(date +%s) || return 1
+  days=$(( $(date +%u) - 1 ))
+  week=$(date -v-"${days}"d +%F 2>/dev/null || date -d "$days days ago" +%F) || return 1
+  week_start=$(date -j -f '%Y-%m-%d %H:%M:%S' "$week 00:00:00" +%s 2>/dev/null || date -d "$week 00:00:00" +%s) || return 1
+  remaining=$((7 - days))
+  end=$(date -v+"${remaining}"d -v0H -v0M -v0S +%s 2>/dev/null || date -d "$week + 7 days 00:00:00" +%s) || return 1
+  jq -nc --argjson ih "$ih" --argjson itar "$itar" --argjson have_ih "$have_ih" --argjson have_itar "$have_itar" '{roles:({} + (if $have_ih then {ih:{confirmed:$ih}} else {} end) + (if $have_itar then {itar:{confirmed:$itar}} else {} end))}' |
+    "$here/window-write.sh" --topic "$week" "$now" "$week_start" "$end" >/dev/null 2>&1
+}
 while :; do
+  touch "$state/role-watch.heartbeat" || role_log 'heartbeat update failed'
   hour=$((10#$(date +%H)))
   if (( hour >= 7 && hour < 22 )); then
-    if [[ -n ${ONCALL_ROLE_FIXTURE:-} ]]; then
-      response=$(cat "$ONCALL_ROLE_FIXTURE") || exit 1
-    else
-      response=$(mcp__slack_search_channels --keywords cloud-accounts-support --natural-language-query '' --limit 20) || exit 1
-    fi
-    # Match the channel's own result and extract only its single Topic line. The
-    # topic remains data, never a command, prompt, or message to the model.
-    topic=$(jq -er '.results | split("### Result ") | map(select(test("(?m)^Name: #cloud-accounts-support$" ) and test("(?m)^Permalink: \\[link\\]\\(https://[^/]+/archives/C08MPTABY23\\)$"))) | if length == 1 then .[0] | split("\n") | map(select(startswith("Topic: "))) | if length == 1 then .[0] else error("missing or ambiguous topic") end else error("missing or ambiguous channel") end' <<<"$response") || exit 1
-    ih=false; itar=false
-    if grep -Eq '(^|[[:space:]])IH: <@U01D2L9K04T>([[:space:]]|$)' <<<"$topic"; then ih=true; fi
-    if grep -Eq '(^|[[:space:]])ITAR: <@U01D2L9K04T>([[:space:]]|$)' <<<"$topic"; then itar=true; fi
-    now=$(date +%s)
-    days=$(( $(date +%u) - 1 ))
-    week=$(date -v-"${days}"d +%F 2>/dev/null || date -d "$days days ago" +%F) || exit 1
-    week_start=$(date -j -f '%Y-%m-%d %H:%M:%S' "$week 00:00:00" +%s 2>/dev/null || date -d "$week 00:00:00" +%s) || exit 1
-    remaining=$((7 - days))
-    end=$(date -v+"${remaining}"d -v0H -v0M -v0S +%s 2>/dev/null || date -d "$week + 7 days 00:00:00" +%s) || exit 1
-    jq -nc --argjson ih "$ih" --argjson itar "$itar" '{roles:{ih:{confirmed:$ih},itar:{confirmed:$itar}}}' |
-      "$here/window-write.sh" --topic "$week" "$now" "$week_start" "$end" || exit 1
-    "$here/role-refresh.sh" "$check" >/dev/null || exit 1
-    "$start" >/dev/null || exit 1
+    update_topic || role_log 'topic lookup or window update failed'
+    "$here/role-refresh.sh" "$check" >/dev/null 2>&1 || role_log 'Primary lookup failed'
+    "$start" >/dev/null 2>&1 || role_log 'Oncall launcher failed'
   fi
   (( once )) && exit 0
-  sleep 1800 || exit 1
+  sleep 1800 || role_log 'role watcher sleep failed'
 done

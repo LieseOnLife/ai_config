@@ -10,6 +10,8 @@
 # Slack fixtures contain the same results/messages and pagination_info fields as the MCP tools;
 # Jira uses the MCP data envelope and PRs use the gh search array. Fixture pages may be arrays.
 set -uo pipefail
+# shellcheck source=terminal-state.sh
+source "$(dirname "${BASH_SOURCE[0]}")/terminal-state.sh"
 
 state='' dry=0 once=0 interval=180 ack_id=''
 while (($#)); do
@@ -168,10 +170,11 @@ advance() {
   save_cursor "$doc"
 }
 worker_state_uncached() {
-  local target=$1 info all
+  local target=$1 info all terminal_status
   if info=$(hc get "$target" --json </dev/null 2>/dev/null); then
-    if jq -e '.state == "live" and .foreground.name == "omp"' <<<"$info" >/dev/null; then echo live
-    else echo ended; fi
+    if jq -e '.state == "live" and .foreground.name == "omp"' <<<"$info" >/dev/null; then echo live; return; fi
+    terminal_status=$(terminal_state "$target" "$info")
+    case "$terminal_status" in shell|ended) echo ended;; *) echo unreachable;; esac
     return
   fi
   if [[ "$target" == */* ]] && ! hc exec --on "${target%%/*}" --timeout 30 true </dev/null >/dev/null 2>&1; then echo unreachable; return; fi
@@ -284,15 +287,29 @@ while :; do
     append_event "$event" || exit 1
     if (( ! dry )); then doc=$(jq -c --arg d "$today" '.timer = $d' "$cursor"); save_cursor "$doc" || exit 1; fi
   fi
-  # A role wraps at its recorded end, not at midnight on its last day. Include
-  # the end in the event ID so a later window for the same role can wrap too.
+  # Remember confirmed windows so an explicit handover cannot erase the role
+  # before its wrap event is queued. Events are persisted before the snapshot.
   window=${ONCALL_STATE_DIR:-$(dirname "$state")}/window.json
+  confirmed=$state/confirmed-roles.json
   if [[ -f "$window" ]]; then
     now=$(date +%s)
+    previous='{}'
+    if [[ -f $confirmed ]]; then previous=$(jq -ce 'select(type == "object")' "$confirmed") || exit 1; fi
+    roles=$(jq -ce --argjson previous "$previous" --argjson now "$now" '
+      def wrap($key; $role; $reason): {kind:"wrap",id:$key,start:$role.start,end:$role.end,reason:$reason,eid:("wrap:" + $key + ":" + ($role.start | tostring) + ":" + ($role.end | tostring))};
+      .roles as $current |
+      {events: ([ $previous | to_entries[] | . as $old | $current[$old.key] as $role |
+          select($role.confirmed == false or ($role.confirmed == true and $role.start != $old.value.start)) |
+          wrap($old.key; $old.value; "handover") ] +
+        [ $current | to_entries[] | select(.value.confirmed == true and (.value.end | type) == "number" and .value.end <= $now) | wrap(.key; .value; "end") ]),
+       seen: ($previous + ($current | with_entries(select(.value.confirmed == true))))}' "$window") || exit 1
     while IFS= read -r event; do
       [[ -n "$event" ]] || continue
       append_event "$event" || exit 1
-    done < <(jq -c --argjson now "$now" '.roles | to_entries[] | select(.value.confirmed == true and (.value.end | type) == "number" and .value.end <= $now) | {kind:"wrap",id:.key,end:.value.end,eid:("wrap:" + .key + ":" + (.value.end | tostring))}' "$window")
+    done < <(jq -c '.events[]' <<<"$roles")
+    if (( ! dry )); then
+      jq -c '.seen' <<<"$roles" >"$state/.confirmed-roles.$$.tmp" && mv "$state/.confirmed-roles.$$.tmp" "$confirmed" || exit 1
+    fi
   fi
   if (( ! dry )); then
     status_scan || exit 1
