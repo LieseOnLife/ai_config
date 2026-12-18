@@ -39,6 +39,7 @@ SYNC_FILES=(
     "agent/AGENTS.md"
     "agent/config.yml"
     "agent/swarm-slice.yml"
+    "agent/orchestrator.yml"
     "agent/mcp.json"
     "marketplaces.json"
     "plugins/installed_plugins.json"

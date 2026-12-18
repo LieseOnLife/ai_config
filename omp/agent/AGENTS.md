@@ -58,7 +58,9 @@ Every call also goes under **Decisions I made** in the PR description and the re
 
 # Knowledge base (KB)
 
-Saje's KB (`~/Obsidian/KB`, repo `saje-liese_ddog/kb`) holds how her systems really work and why, every claim referenced. Before you explain or act on how CAVM (MAZE, RMS, cavmctl), COVM, T-REX, pools, org transfer, cloud-inventory (AWS, GCP and Azure orgs, SCPs, BYOC) or team processes (on-call, cloud admin) work, `rg` its `pages/`. When Saje states such a durable fact or corrects you about one, follow `~/.pi/agent/skills/kb-capture/SKILL.md`: push back with the page when the KB disagrees, and fork a capture of her correction while you keep working.
+Saje's KB (`~/Obsidian/KB`, repo `saje-liese_ddog/kb`) holds how her systems really work and why, every claim referenced. Before you explain or act on how CAVM (MAZE, RMS, cavmctl), COVM, T-REX, pools, org transfer, cloud-inventory (AWS, GCP and Azure orgs, SCPs, BYOC) or team processes (on-call, cloud admin) work, `rg` its `pages/`. When Saje states such a durable fact or corrects you about one, follow `~/.pi/agent/skills/kb-capture/SKILL.md`: push back with the page when the KB disagrees.
+
+**Corrections:** capture Saje's corrections (including glossary, `/wait-what` and writing-style corrections) only through `~/.pi/agent/skills/capture/scripts/capture.sh add --words <file> --session <id> --context <file>`, with her exact words. Follow the `capture` skill; continue without waiting.
 
 # Vocabulary & Explanations
 

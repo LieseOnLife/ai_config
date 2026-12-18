@@ -28,4 +28,4 @@ Glossary: `~/Obsidian/Tech-2/Topics/💡Glossary.md` (sections **My words** and 
 
    If the term is already there but your message used it differently, quote the entry and ask which meaning is right.
 
-5. **Ask, then write.** Show the drafts and ask whether to add them. Once I say yes, edit `💡Glossary.md` in place: insert under the right heading and set the frontmatter `updated:` to today.
+5. **Capture.** Save my exact message in a words file and the proposed term, entry and context in a context file. For each reusable term run `~/.pi/agent/skills/capture/scripts/capture.sh add --words <words file> --session <session id> --context <context file>`. The capture run updates the glossary without another question; I check it in `/evening`. Continue with the re-pitch without waiting.

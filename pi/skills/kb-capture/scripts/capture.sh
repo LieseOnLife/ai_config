@@ -8,7 +8,7 @@
 set -euo pipefail
 
 RAW='raw/🧠 Corrections.md'
-ROOT=$HOME/.local/state/kb-captures
+ROOT=${KB_CAPTURE_ROOT:-$HOME/.local/state/kb-captures}
 
 die() { local code=$1; shift; echo "capture.sh: $*" >&2; exit "$code"; }
 
@@ -63,8 +63,8 @@ push() {
   git diff HEAD -- . ":(exclude)$RAW" ':(exclude)log.md' > "$draft/pages.patch"
   git diff HEAD --name-only -- pages | grep -q . || die 2 "no page under pages/ changed"
 
-  local try id patch pages=() index err
-  for try in 1 2 3; do
+  local id patch pages=() index err
+  for _ in 1 2 3; do
     git fetch -q origin main
     git reset -q --hard origin/main
     id=$(next_id)

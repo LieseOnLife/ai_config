@@ -12,7 +12,7 @@
 # there. Only *.md and *.base files move. Notes deleted or renamed on the laptop are removed
 # from the workspace copy; deletions there never reach the laptop. When both sides changed a
 # note, the newer copy wins and the other is kept for 14 days in the backups folder of
-# ~/.local/state/vault-ws-sync/ on whichever machine lost it.
+# ~/.local/state/vault-ws-sync/ on whichever machine lost it. The captures note is laptop-authoritative.
 
 set -uo pipefail
 
@@ -37,7 +37,7 @@ case "${1:-}" in
   <key>StartInterval</key><integer>300</integer>
   <key>RunAtLoad</key><true/>
   <key>EnvironmentVariables</key><dict>
-    <key>PATH</key><string>/opt/dogbrew/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>PATH</key><string>/opt/dogbrew/bin:/opt/dogbrew/shims/bin:/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin</string>
   </dict>
   <key>StandardOutPath</key><string>$STATE/last-run.log</string>
   <key>StandardErrorPath</key><string>$STATE/last-run.log</string>
@@ -120,14 +120,23 @@ while read -r name; do
     fi
   fi
   # Pull before push, so a note written there can't be overwritten by an older copy from here.
-  rsync -a -8 --update --itemize-changes -e "$ssh_cmd" "${filters[@]}" \
+  rsync -a -8 --update --itemize-changes -e "$ssh_cmd" --exclude='/Topics/🎣 Captures.md' "${filters[@]}" \
     --backup --backup-dir="$STATE/backups/$stamp/$name" \
     "$host:$REMOTE_VAULT/" "$VAULT/" </dev/null >"$STATE/pull.out"
   pull_rc=$?
-  rsync -a --update --itemize-changes -e "$ssh_cmd" "${filters[@]}" \
+  rsync -a --update --itemize-changes -e "$ssh_cmd" --exclude='/Topics/🎣 Captures.md' "${filters[@]}" \
     --backup --backup-dir="$remote_home/.local/state/vault-ws-sync/backups/$stamp" \
     "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >"$STATE/push.out"
   push_rc=$?
+  if [[ -f "$VAULT/Topics/🎣 Captures.md" ]]; then
+    # Unlike ordinary notes, a newer workspace copy must not override this one.
+    rsync -a -c --itemize-changes -e "$ssh_cmd" --include='/Topics/' \
+      --include='/Topics/🎣 Captures.md' --exclude='*' \
+      --backup --backup-dir="$remote_home/.local/state/vault-ws-sync/backups/$stamp" \
+      "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >>"$STATE/push.out"
+    capture_push_rc=$?
+    (( push_rc == 0 )) && push_rc=$capture_push_rc
+  fi
   pulled=$(grep -c '^>f' "$STATE/pull.out")
   pushed=$(grep -c '^<f' "$STATE/push.out")
   grep '^>f' "$STATE/pull.out" | sed 's/^[^ ]* /    ← /'
@@ -137,6 +146,8 @@ done < <(awk 'f && $3 == "PROVISIONED" { print $1 } /^NAME/ { f = 1 }' "$STATE/w
 
 # Overwritten laptop copies are kept two weeks.
 find "$STATE/backups" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} + 2>/dev/null
+# Drain workspace corrections after the sync; a capture failure never fails the sync.
+"${CAPTURE_SKILLS_DIR:-$HOME/.pi/agent/skills}/capture/scripts/capture.sh" drain || echo '  capture drain failed' >&2
 # away-check.sh reads this to tell a working sync from a stuck one.
 (( status == 0 )) && touch "$STATE/last-ok"
 exit "$status"
