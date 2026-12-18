@@ -142,6 +142,7 @@ fi
 # Refresh missing or ending role windows daily from 07:00 to 22:00, at most once per two hours.
 oncall_state=${ONCALL_STATE_DIR:-$HOME/.local/state/oncall}
 oncall_check=${AGENT_SUPERVISOR_ONCALL_CHECK:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/role-check.sh}
+oncall_refresh=${AGENT_SUPERVISOR_ONCALL_REFRESH:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/role-refresh.sh}
 file_mtime() { stat -f '%m' "$1" 2>/dev/null || stat -c '%Y' "$1" 2>/dev/null; }
 if [[ $(uname) == Darwin && -x "$oncall_check" ]]; then
   hour=$((10#$(date +%H)))
@@ -153,8 +154,7 @@ if [[ $(uname) == Darwin && -x "$oncall_check" ]]; then
   if $needs_check && (( hour >= 7 && hour < 22 && now - last_check >= 7200 )); then
     if $dry; then say 'would refresh Oncall roles'
     else
-      printf '%s\n' "$now" >"$STATE/oncall-role-check"
-      if "$oncall_check"; then say 'Oncall roles refreshed'
+      if "$oncall_refresh" "$oncall_check"; then say 'Oncall roles refreshed'
       else say 'Oncall role lookup failed; retaining prior windows'; status=1; fi
     fi
   fi
@@ -183,6 +183,13 @@ if [[ $(uname) == Darwin ]]; then
       fi
     fi
   done < <(jq -r '.terminals[] | select(.state == "live") | .address' <<<"$terminals")
+fi
+# Keep the model-free role watcher present on the laptop, including weekends and off weeks.
+sentinel_start=${AGENT_SUPERVISOR_SENTINEL_START:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/sentinel-start.sh}
+if [[ $(uname) == Darwin && -x "$sentinel_start" ]]; then
+  if $dry; then "$sentinel_start" --dry-run || status=1
+  else "$sentinel_start" || status=1
+  fi
 fi
 # The same guarded launcher is used by /morning. It ignores missing or expired windows.
 oncall_start=${AGENT_SUPERVISOR_ONCALL_START:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/start.sh}

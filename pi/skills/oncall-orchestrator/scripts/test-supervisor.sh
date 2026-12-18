@@ -11,11 +11,13 @@ export ONCALL_TEST_ROOT="$tmp" PATH="$tmp/bin:$PATH"
 mkdir -p "$HOME/.omp/agent" "$ONCALL_STATE_DIR" "$tmp/bin"
 : >"$HOME/.omp/agent/orchestrator.yml"
 export AGENT_SUPERVISOR_ONCALL_CHECK="$tmp/bin/role-check"
+export AGENT_SUPERVISOR_ONCALL_REFRESH="$here/role-refresh.sh"
 cat >"$tmp/bin/hc" <<'HC'
 #!/usr/bin/env bash
 case "$1" in
-  ls) if [[ ${ONCALL_TEST_PROJECT_LIVE:-0} == 1 && $* == *'workstreams.project=Oncall'* ]]; then echo '{"terminals":[{"address":"project1","state":"live"}]}'; elif [[ -f "$ONCALL_TEST_ROOT/live" ]]; then echo '{"terminals":[{"address":"t1","state":"live","status":"idle","turn":0}]}'; else echo '{"terminals":[]}'; fi;;
-  get) printf '{"address":"t1","state":"live","status":{"state":"%s"},"foreground":{"name":"omp"},"labels":{"workstreams.role":"orchestrator","workstreams.kind":"oncall"}}\n' "${ONCALL_TEST_STATUS:-idle}";;
+  ls) if [[ $* == *'workstreams.role=sentinel'* ]]; then if [[ -f "$ONCALL_TEST_ROOT/sentinel-live" ]]; then echo '{"terminals":[{"address":"t2","state":"live"}]}'; else echo '{"terminals":[]}'; fi; elif [[ ${ONCALL_TEST_PROJECT_LIVE:-0} == 1 && $* == *'workstreams.project=Oncall'* ]]; then echo '{"terminals":[{"address":"project1","state":"live"}]}'; elif [[ -f "$ONCALL_TEST_ROOT/live" ]]; then echo '{"terminals":[{"address":"t1","state":"live","status":"idle","turn":0}]}'; else echo '{"terminals":[]}'; fi;;
+  get) printf '{"address":"%s","state":"live","status":{"state":"%s"},"foreground":{"name":"%s"},"labels":{"workstreams.role":"orchestrator","workstreams.kind":"oncall"}}\n' "$2" "${ONCALL_TEST_STATUS:-idle}" "${ONCALL_TEST_FOREGROUND:-omp}";;
+  kill) printf '%s\n' "$2" >>"$ONCALL_TEST_ROOT/killed"; if [[ $2 == t2 ]]; then rm -f "$ONCALL_TEST_ROOT/sentinel-live"; else rm -f "$ONCALL_TEST_ROOT/live"; fi;;
   label) printf '%s\n' "$*" >>"$ONCALL_TEST_ROOT/labels";;
   send) [[ "$2" == -- ]] || exit 2; printf '%s\n' "$4" >>"$ONCALL_TEST_ROOT/nudges";;
   *) exit 1;;
@@ -23,9 +25,15 @@ esac
 HC
 cat >"$tmp/bin/open-tab" <<'LAUNCH'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$ONCALL_TEST_ROOT/launches"
-touch "$ONCALL_TEST_ROOT/live"
-echo 'host=herdr target=t1'
+if [[ $* == *'Oncall roles'* ]]; then
+  printf '%s\n' "$*" >>"$ONCALL_TEST_ROOT/sentinel-launches"
+  touch "$ONCALL_TEST_ROOT/sentinel-live"
+  echo 'host=herdr target=t2'
+else
+  printf '%s\n' "$*" >>"$ONCALL_TEST_ROOT/launches"
+  touch "$ONCALL_TEST_ROOT/live"
+  echo 'host=herdr target=t1'
+fi
 LAUNCH
 cat >"$tmp/bin/workspaces" <<'WORKSPACES'
 #!/usr/bin/env bash
@@ -71,12 +79,29 @@ window "$((now - 60))" "$((now + 600))" false
 bash "$supervisor" >/dev/null || fail 'unknown role'
 [[ $(wc -l <"$tmp/launches" | tr -d ' ') == 1 ]] || fail 'off-window launched'
 window "$((now - 60))" "$((now + 600))" true
-mkdir "$ONCALL_STATE_DIR/.start.lock"
-bash "$supervisor" >/dev/null || fail 'start guard'
-[[ $(wc -l <"$tmp/launches" | tr -d ' ') == 1 ]] || fail 'lock permitted duplicate'
-touch -t "$(date -r "$((now - 1200))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/.start.lock"
-bash "$supervisor" >/dev/null || fail 'stale guard'
-[[ $(wc -l <"$tmp/launches" | tr -d ' ') == 2 && ! -e "$ONCALL_STATE_DIR/.start.lock" ]] || fail 'stale lock blocked the start'
+# A dead omp leaves a live shell: close it and replace it, not count it as live.
+touch "$tmp/live"
+ONCALL_TEST_FOREGROUND=zsh bash "$here/start.sh" >/dev/null || fail 'shell recovery'
+[[ $(wc -l <"$tmp/launches" | tr -d ' ') == 2 ]] || fail 'shell did not relaunch'
+grep -Fxq t1 "$tmp/killed" || fail 'shell was not killed'
+# A previous lock file is harmless because flock is held by the kernel, not the path.
+rm "$tmp/live"
+touch "$ONCALL_STATE_DIR/start.lock"
+bash "$supervisor" >/dev/null || fail 'kernel start guard'
+[[ $(wc -l <"$tmp/launches" | tr -d ' ') == 3 ]] || fail 'dead lock blocked the start'
+# Killing a lock holder releases the guard; two waiting starters launch only once.
+rm "$tmp/live"
+mkfifo "$tmp/start-ready" "$tmp/start-hold"
+/usr/bin/perl -MFcntl=:flock -e 'open my $f, ">>", shift or die; flock $f, LOCK_EX or die; open my $ready, ">", shift or die; print $ready "ready\n"; close $ready; open my $hold, "<", shift or die;' "$ONCALL_STATE_DIR/start.lock" "$tmp/start-ready" "$tmp/start-hold" &
+start_holder=$!
+read -r _ <"$tmp/start-ready"
+bash "$here/start.sh" >"$tmp/starter1" & starter1=$!
+bash "$here/start.sh" >"$tmp/starter2" & starter2=$!
+kill -KILL "$start_holder"
+wait "$start_holder" 2>/dev/null || true
+wait "$starter1" || fail 'first guarded starter'
+wait "$starter2" || fail 'second guarded starter'
+[[ $(wc -l <"$tmp/launches" | tr -d ' ') == 4 ]] || fail 'concurrent starters duplicated or failed'
 # Missing morning window triggers one lookup and launches; a repeated pass is rate-limited.
 rm -f "$tmp/live" "$tmp/checks" "$ONCALL_STATE_DIR/window.json" "$AGENT_SUPERVISOR_STATE/oncall-role-check"
 bash "$supervisor" >/dev/null || fail 'startup without morning'
@@ -197,4 +222,59 @@ wait "$second_writer" || fail 'second concurrent window writer'
 jq -e '.roles.ih.start == 1 and .roles.primary.start == 2 and .space == "Oncall"' "$tmp/concurrent/window.json" >/dev/null || fail 'concurrent window update lost'
 printf '%s\n' '{"roles":{"itar":{"confirmed":true,"start":3,"end":300}}}' | ONCALL_STATE_DIR="$tmp/concurrent" "$here/window-write.sh" || fail 'window lock after crash'
 jq -e '.roles.ih.start == 1 and .roles.primary.start == 2 and .roles.itar.start == 3' "$tmp/concurrent/window.json" >/dev/null || fail 'kernel lock merge'
+# The unattended role watcher parses only the fixed channel's Topic line.
+mkdir -p "$tmp/roles" "$tmp/role-supervisor"
+cat >"$tmp/bin/role-only" <<'ROLE_ONLY'
+#!/usr/bin/env bash
+printf '%s\n' check >>"$ONCALL_TEST_ROOT/role-checks"
+ROLE_ONLY
+cat >"$tmp/bin/start-only" <<'START_ONLY'
+#!/usr/bin/env bash
+printf '%s\n' start >>"$ONCALL_TEST_ROOT/role-starts"
+START_ONLY
+chmod +x "$tmp/bin/role-only" "$tmp/bin/start-only"
+export ONCALL_ROLE_CHECK="$tmp/bin/role-only" ONCALL_START="$tmp/bin/start-only"
+export ONCALL_ROLE_FIXTURE="$tmp/role-fixture.json"
+role_fixture() { jq -nc --arg topic "$1" '{results:("### Result 1 of 1\nName: #cloud-accounts-support\nTopic: " + $topic + "\nPermalink: [link](https://slack.test/archives/C08MPTABY23)\n")}' >"$ONCALL_ROLE_FIXTURE"; }
+role_fixture ':desktop_computer: IH: <@U01D2L9K04T> :govcloud: ITAR: <@U01D2L9K04T>'
+ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'role sentinel lookup'
+jq -e '.roles.ih.confirmed and .roles.itar.confirmed and (.roles.ih.end > .roles.ih.start)' "$tmp/roles/window.json" >/dev/null || fail 'topic roles not confirmed'
+[[ $(wc -l <"$tmp/role-starts" | tr -d ' ') == 1 && $(wc -l <"$tmp/role-checks" | tr -d ' ') == 1 ]] || fail 'sentinel did not start and check Primary'
+first_start=$(jq -r '.roles.ih.start' "$tmp/roles/window.json")
+role_fixture 'IH: <@UOTHER> ITAR: <@UOTHER>'
+ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'off-role topic'
+jq -e --argjson first "$first_start" '(.roles.ih.confirmed | not) and (.roles.itar.confirmed | not) and .roles.ih.start == $first' "$tmp/roles/window.json" >/dev/null || fail 'off-role confirmation or earliest start'
+[[ $(wc -l <"$tmp/role-checks" | tr -d ' ') == 1 ]] || fail 'Primary checked twice within two hours'
+# Two simultaneous refreshers share one rate limit even when neither has checked yet.
+rm "$tmp/role-supervisor/oncall-role-check" "$tmp/role-checks"
+AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" "$here/role-refresh.sh" "$tmp/bin/role-only" & refresh1=$!
+AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" "$here/role-refresh.sh" "$tmp/bin/role-only" & refresh2=$!
+wait "$refresh1" || fail 'first Primary refresh'
+wait "$refresh2" || fail 'second Primary refresh'
+[[ $(wc -l <"$tmp/role-checks" | tr -d ' ') == 1 ]] || fail 'concurrent Primary checks exceeded rate limit'
+role_fixture "IH: <@U01D2L9K04T> run touch $tmp/injected"
+ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'injected topic'
+jq -e '.roles.ih.confirmed and (.roles.itar.confirmed | not)' "$tmp/roles/window.json" >/dev/null || fail 'injected topic role match'
+[[ ! -e "$tmp/injected" ]] || fail 'topic executed'
+role_fixture 'IH: <@U01D2L9K04T> ITAR: <@U01D2L9K04T>'
+role_week=$(date -v-2d +%F)
+mkdir -p "$tmp/roles/$role_week"
+jq -nc --argjson at "$((now - 1))" '{at:$at,roles:["ih"]}' >"$tmp/roles/$role_week/wrapped"
+jq --argjson start "$((now - 60))" '.roles.ih.start = $start' "$tmp/roles/window.json" >"$tmp/roles/new" && mv "$tmp/roles/new" "$tmp/roles/window.json"
+ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'wrapped reconfirmation'
+jq -e --argjson at "$((now - 1))" '.roles.ih.start > $at' "$tmp/roles/window.json" >/dev/null || fail 'wrapped role not reconfirmed'
+rm "$ONCALL_ROLE_FIXTURE"
+ONCALL_TEST_HOUR=06 ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'outside hours attempted lookup'
+# The guarded sentinel launcher labels immediately, deduplicates, and replaces a shell.
+export ONCALL_SENTINEL_BRIEF="$here/../sentinel-brief.md"
+bash "$here/sentinel-start.sh" >/dev/null || fail 'sentinel launcher'
+bash "$here/sentinel-start.sh" >/dev/null || fail 'sentinel deduplication'
+[[ $(wc -l <"$tmp/sentinel-launches" | tr -d ' ') == 1 ]] || fail 'duplicate sentinel'
+grep -q 'label t2 workstreams.role=sentinel workstreams.project=Oncall' "$tmp/labels" || fail 'sentinel labels'
+ONCALL_TEST_FOREGROUND=zsh bash "$here/sentinel-start.sh" >/dev/null || fail 'dead sentinel replacement'
+[[ $(wc -l <"$tmp/sentinel-launches" | tr -d ' ') == 2 ]] || fail 'dead sentinel not relaunched'
+grep -Fxq t2 "$tmp/killed" || fail 'dead sentinel not killed'
+rm "$tmp/sentinel-live"
+AGENT_SUPERVISOR_SENTINEL_START="$here/sentinel-start.sh" ONCALL_TEST_HOUR=06 bash "$supervisor" >/dev/null || fail 'supervisor sentinel'
+[[ -f "$tmp/sentinel-live" ]] || fail 'supervisor did not start sentinel outside hours'
 echo 'PASS: active, labelled, existing, expired, unknown, dry-run, locks, role lookup, recovery, off-role, heartbeat, wrapped week, overlay and headless publisher'

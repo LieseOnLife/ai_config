@@ -156,6 +156,8 @@ add() {
   if [[ $workspace == 1 ]]; then
     printf 'queued on %s: %s\n' "$(hostname -s)" "$brief"
   else
+    mkdir -p "$state/accepted" || return 1
+    cp "$brief" "$state/accepted/$slug.md.tmp" && mv "$state/accepted/$slug.md.tmp" "$state/accepted/$slug.md" || return 1
     start "$brief" || return 1
     printf 'brief=%s\n' "$brief"
   fi

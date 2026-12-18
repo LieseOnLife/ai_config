@@ -171,7 +171,6 @@ worker_state_uncached() {
   local target=$1 info all
   if info=$(hc get "$target" --json </dev/null 2>/dev/null); then
     if jq -e '.state == "live" and .foreground.name == "omp"' <<<"$info" >/dev/null; then echo live
-    elif jq -e '.state == "live"' <<<"$info" >/dev/null; then echo unreachable
     else echo ended; fi
     return
   fi
@@ -284,6 +283,16 @@ while :; do
     event=$(jq -nc --arg d "$today" '{kind:"timer",id:$d,eid:("timer:"+$d)}')
     append_event "$event" || exit 1
     if (( ! dry )); then doc=$(jq -c --arg d "$today" '.timer = $d' "$cursor"); save_cursor "$doc" || exit 1; fi
+  fi
+  # A role wraps at its recorded end, not at midnight on its last day. Include
+  # the end in the event ID so a later window for the same role can wrap too.
+  window=${ONCALL_STATE_DIR:-$(dirname "$state")}/window.json
+  if [[ -f "$window" ]]; then
+    now=$(date +%s)
+    while IFS= read -r event; do
+      [[ -n "$event" ]] || continue
+      append_event "$event" || exit 1
+    done < <(jq -c --argjson now "$now" '.roles | to_entries[] | select(.value.confirmed == true and (.value.end | type) == "number" and .value.end <= $now) | {kind:"wrap",id:.key,end:.value.end,eid:("wrap:" + .key + ":" + (.value.end | tostring))}' "$window")
   fi
   if (( ! dry )); then
     status_scan || exit 1

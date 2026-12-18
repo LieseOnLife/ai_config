@@ -79,6 +79,21 @@ mkdir "$tmp/timer-state"
 printf '%s\n' '{"ts":"1797431400","timer":"2020-01-01"}' >"$tmp/timer-state/cursor.json"
 : >"$tmp/timer-state/items.tsv"
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/timer-state" --once) == "new timer $(date +%Y-%m-%d) " ]] || fail 'daily timer wake'
+# Midnight refresh is not a wrap; the role's own end generates a separate event.
+mkdir -p "$tmp/wrap-root/week"
+printf '%s\n' '{"ts":"1797431400","timer":"2020-01-01"}' >"$tmp/wrap-root/week/cursor.json"
+: >"$tmp/wrap-root/week/items.tsv"
+wrap_now=$(date +%s)
+jq -nc --argjson end "$((wrap_now + 60))" '{roles:{ih:{confirmed:true,start:1,end:$end},itar:{confirmed:true,start:1,end:($end + 300)}}}' >"$tmp/wrap-root/window.json"
+cat >"$tmp/wrap-clock" <<'CLOCK'
+date() { if [[ "$*" == +%s ]]; then echo "$ONCALL_FIXED_TIME"; else command date "$@"; fi; }
+CLOCK
+BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$wrap_now" ONCALL_STATE_DIR="$tmp/wrap-root" bash "$here/watch.sh" --state-dir "$tmp/wrap-root/week" --once >/dev/null || fail 'midnight refresh'
+if jq -e 'select(.kind == "wrap")' "$tmp/wrap-root/week/events.jsonl" >/dev/null; then fail 'wrap emitted before end'; fi
+jq -r '.eid' "$tmp/wrap-root/week/events.jsonl" >"$tmp/wrap-root/week/acked.txt"
+out=$(BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$((wrap_now + 60))" ONCALL_STATE_DIR="$tmp/wrap-root" bash "$here/watch.sh" --state-dir "$tmp/wrap-root/week" --once) || fail 'role end'
+[[ $out == 'new wrap ih '* ]] || fail 'role end did not wake'
+jq -e -s '[.[] | select(.kind == "wrap") | .id] == ["ih"]' "$tmp/wrap-root/week/events.jsonl" >/dev/null || fail 'continuing role wrapped early'
 mkdir "$tmp/remote-state"
 jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/remote-state/cursor.json"
 printf 'CLOUDA-3\tws/t1\t%s\t0\n' "$tmp/status" >"$tmp/remote-state/items.tsv"
@@ -94,15 +109,23 @@ cat >"$tmp/held-state/events.jsonl" <<'JSON'
 JSON
 : >"$tmp/held-state/acked.txt"
 rm -f "$tmp/messages"
-out=$(ONCALL_TEST_WORKER_STATE=shell bash "$here/watch.sh" --state-dir "$tmp/held-state" --once) || fail 'held queue'
+out=$(ONCALL_TEST_WORKER_STATE=unreachable bash "$here/watch.sh" --state-dir "$tmp/held-state" --once) || fail 'held queue'
 [[ "$out" == 'new jira CLOUDA-500 '* && ! -f "$tmp/messages" ]] || fail 'shell prompt routed or held item blocked queue'
 bash "$here/watch.sh" --state-dir "$tmp/held-state" --ack independent || fail 'out-of-order acknowledgement'
 grep -Fxq independent "$tmp/held-state/acked.txt" || fail 'independent event not acknowledged'
 ONCALL_TEST_WORKER_STATE=live bash "$here/watch.sh" --state-dir "$tmp/held-state" --once >/dev/null 2>&1 || true
 grep -q 'Oncall update: new activity on slack' "$tmp/messages" || fail 'held activity not delivered after recovery'
 printf '%s\n' '{"kind":"timer","id":"next","eid":"sentinel"}' >>"$tmp/held-state/events.jsonl"
-ONCALL_TEST_WORKER_STATE=shell bash "$here/watch.sh" --state-dir "$tmp/held-state" --once >/dev/null || fail 'second outage'
-[[ $(jq -s '[.[] | select(.kind == "worker" and .state == "unreachable")] | length' "$tmp/held-state/events.jsonl") == 2 ]] || fail 'second outage was deduplicated'
+ONCALL_TEST_WORKER_STATE=shell bash "$here/watch.sh" --state-dir "$tmp/held-state" --once >/dev/null || fail 'shell worker'
+jq -e 'select(.kind == "worker" and .state == "ended" and .previous_status != null)' "$tmp/held-state/events.jsonl" >/dev/null || fail 'shell worker not marked ended with prior status'
+mkdir "$tmp/shell-state"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/shell-state/cursor.json"
+printf '1797431000.000001\tdummy\t%s\t0\n' "$tmp/absent" >"$tmp/shell-state/items.tsv"
+printf '%s\n' '{"kind":"slack","id":"1797431000.000001","channel":"C08MPTABY23","ts":"1797431402.000001","eid":"shell-owned"}' >"$tmp/shell-state/events.jsonl"
+: >"$tmp/shell-state/acked.txt"
+rm -f "$tmp/messages"
+out=$(ONCALL_TEST_WORKER_STATE=shell bash "$here/watch.sh" --state-dir "$tmp/shell-state" --once) || fail 'shell-owned activity'
+[[ "$out" == 'new slack 1797431000.000001 C08MPTABY23' && ! -f "$tmp/messages" ]] || fail 'shell-owned activity not returned for replacement'
 # Ended workers' final lines are read once across aliases; a replacement starts at offset zero.
 mkdir "$tmp/final-state"
 jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/final-state/cursor.json"

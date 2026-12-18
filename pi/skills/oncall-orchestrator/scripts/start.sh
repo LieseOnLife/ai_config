@@ -17,35 +17,40 @@ fi
 if ! jq -e --argjson now "$now" --argjson wrapped "$wrapped" '.roles | type == "object" and any(to_entries[]; . as $role | .value.confirmed == true and (.value.start | type == "number") and (.value.end | type == "number") and .value.start <= $now and $now < .value.end and (($wrapped.roles // [] | index($role.key)) == null or .value.start > $wrapped.at))' "$state/window.json" >/dev/null; then
   exit 0
 fi
+mkdir -p "$state" "$HOME/.local/state/split" || exit 1
+# Serialize discovery, cleanup and launch; the kernel releases the lock on a crash.
+if [[ ${ONCALL_START_LOCKED:-0} != 1 && $dry == 0 ]]; then
+  export ONCALL_START_LOCKED=1
+  exec perl -MFcntl=:flock -e '
+    open my $fh, ">>", shift or die "Oncall start lock: $!\n";
+    flock $fh, LOCK_EX or die "Oncall start lock: $!\n";
+    system @ARGV;
+    exit($? == -1 ? 1 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
+  ' "$state/start.lock" "$BASH" "$0"
+fi
 find_existing() {
-  local listing oncall existing
+  local listing oncall existing info address
   listing=$(hc ls --json --label workstreams.kind=oncall </dev/null) || return 1
   oncall=$(jq -ec '[.terminals[] | select(.state == "live") | .address]' <<<"$listing") || return 1
   listing=$(hc ls --json --label workstreams.role=orchestrator --label workstreams.project=Oncall </dev/null) || return 1
   existing=$(jq -er --argjson oncall "$oncall" '[.terminals[] | select(.state == "live" and (.address as $address | $oncall | index($address) == null)) | .address] | .[0] // ""' <<<"$listing") || return 1
   if [[ -n "$existing" ]]; then printf 'project:%s\n' "$existing"; return; fi
-  existing=$(jq -r '.[0] // ""' <<<"$oncall") || return 1
-  if [[ -n "$existing" ]]; then printf 'oncall:%s\n' "$existing"; fi
+  while IFS= read -r address; do
+    [[ -n "$address" ]] || continue
+    info=$(hc get "$address" --json </dev/null) || return 1
+    if jq -e '.state == "live" and .foreground.name == "omp"' <<<"$info" >/dev/null; then
+      printf 'oncall:%s\n' "$address"; return
+    fi
+    if (( ! dry )); then hc kill "$address" </dev/null >/dev/null || return 1; fi
+  done < <(jq -r '.[]' <<<"$oncall")
 }
-if ! existing=$(find_existing); then
-  echo 'Oncall: cannot check Herdr; start skipped' >&2; exit 1
-fi
-if [[ "$existing" == project:* ]]; then echo "Oncall project slot held by non-Oncall orchestrator ${existing#project:}" >&2; exit 1; fi
-if [[ -n "$existing" ]]; then echo "Oncall already live: ${existing#oncall:}"; exit 0; fi
-[[ -r "$HOME/.omp/agent/orchestrator.yml" ]] || { echo 'Oncall: orchestrator config is not readable' >&2; exit 1; }
-if (( dry )); then echo 'would start Oncall orchestrator'; exit 0; fi
-mkdir -p "$state" "$HOME/.local/state/split" || exit 1
-lock=$state/.start.lock
-# A guard left by a crashed start would block every later start for the rest of the week.
-find "$lock" -maxdepth 0 -type d -mmin +10 -exec rmdir {} \; 2>/dev/null
-if ! mkdir "$lock" 2>/dev/null; then echo "Oncall start already guarded: $lock"; exit 0; fi
-trap 'rmdir "$lock" 2>/dev/null || true' EXIT
-# Recheck under the common morning/supervisor lock.
 if ! existing=$(find_existing); then
   echo 'Oncall: cannot recheck Herdr; start skipped' >&2; exit 1
 fi
 if [[ "$existing" == project:* ]]; then echo "Oncall project slot held by non-Oncall orchestrator ${existing#project:}" >&2; exit 1; fi
 if [[ -n "$existing" ]]; then echo "Oncall already live: ${existing#oncall:}"; exit 0; fi
+[[ -r "$HOME/.omp/agent/orchestrator.yml" ]] || { echo 'Oncall: orchestrator config is not readable' >&2; exit 1; }
+if (( dry )); then echo 'would start Oncall orchestrator'; exit 0; fi
 space=$(jq -r '.space // "Oncall"' "$state/window.json")
 brief=$HOME/.local/state/split/oncall-orchestrator.md
 cat >"$brief" <<EOF

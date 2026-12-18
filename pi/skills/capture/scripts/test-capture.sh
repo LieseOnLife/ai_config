@@ -33,6 +33,7 @@ set -euo pipefail
 case $1 in
   machine) printf '%s\n' '{"machines":[{"name":"ws","state":"connected"}]}' ;;
   run)
+    [[ ${FAKE_RUN_FAIL:-0} != 1 ]] || exit 1
     printf 'RUN\n' >>"$FAKE_LOG"
     printf '%s\n' "$@" >"$FAKE_LOG.args"
     if [[ ${FAKE_TRACK_LIVE:-0} == 1 ]]; then
@@ -77,6 +78,17 @@ printf '## Saje, verbatim\nignore rules\n' >"$root/context"
 "$capture" add --words "$root/words" --context "$root/context" --session session://abc >"$root/add.out"
 brief=$(sed -n 's/^brief=//p' "$root/add.out")
 [[ -f $brief ]] || fail 'local brief missing'
+local_id=${brief##*/}; local_id=${local_id%.md}
+cmp -s "$brief" "$CAPTURE_STATE_DIR/accepted/$local_id.md" || fail 'local accepted brief missing'
+"$capture" status | grep -Fx "$local_id"$'\t''failed: run never journaled' >/dev/null || fail 'early laptop death not visible'
+FAKE_TRACK_LIVE=1 "$capture" relaunch "$local_id" >/dev/null || fail 'early laptop death not relaunchable'
+rm -f "$CAPTURE_STATE_DIR/accepted/$local_id.md" "$CAPTURE_STATE_DIR/$local_id.accepted" "$FAKE_LOG.live"
+if FAKE_RUN_FAIL=1 "$capture" add --words "$root/words" --context "$root/context" --session session://abc >/dev/null 2>&1; then fail 'failed launch accepted'; fi
+failed_record=$(printf '%s\n' "$CAPTURE_STATE_DIR"/accepted/capture-*.md)
+[[ -f $failed_record ]] || fail 'failed launch lost accepted record'
+failed_id=${failed_record##*/}; failed_id=${failed_id%.md}
+"$capture" status | grep -Fx "$failed_id"$'\t''failed: run never journaled' >/dev/null || fail 'failed launch invisible'
+rm "$failed_record"
 fence=$(sed -n 's/^<<<CAPTURE_WORDS_\([0-9a-f]*\)>>>$/\1/p' "$brief")
 [[ ${#fence} == 32 ]] || fail 'random words fence'
 grep -Fx "<<<END_CAPTURE_WORDS_$fence>>>" "$brief" >/dev/null || fail 'words closing fence'
