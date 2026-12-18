@@ -7,7 +7,7 @@ description: Coordinate a project's long-lived workers as its Oncall or project 
 
 ## Mark and locate
 
-Run on the laptop in the project's Herdr space, started with `omp --config ~/.omp/agent/orchestrator.yml`. Before any other action on every start **and resume**, set both labels on the current terminal:
+Run on the laptop in the project's 🎻 workstream (below), started with `omp --config ~/.omp/agent/orchestrator.yml`. Before any other action on every start **and resume**, set both labels on the current terminal:
 
 ```sh
 kind=oncall                 # or project
@@ -15,7 +15,7 @@ project=Oncall              # the project's actual name
 hc label "$HC_TERMINAL_ID" workstreams.role=orchestrator "workstreams.kind=$kind" "workstreams.project=$project"
 ```
 
-Use the literal kind `oncall` or `project`; project is the actual project name (Oncall uses `Oncall`). Make the tab name contain 🎻; labels, not the name, determine recognition. Name the space with the project's emoji, as its project note and its sidebar project are named (`📟 Oncall`, `🤖 Wiki`, `🐑 Herdr Workstreams`); every worker space starts with that same name, so the sidebar nests it under the project. Before starting another orchestrator, search `hc ls --json --label workstreams.role=orchestrator --label 'workstreams.project=<project name>'`. There is at most one live orchestrator per project; kind describes its job, not a separate slot. Oncall has one global Oncall orchestrator; report its address instead of starting another.
+Use the literal kind `oncall` or `project`; project is the actual project name (Oncall uses `Oncall`). Make the tab name contain 🎻; labels, not the name, determine recognition. So Saje can see in the sidebar which workstream is the orchestrator, run in a space named `<project space>: 🎻Orchestrator` (`📟 Oncall: 🎻Orchestrator`, `🤖 Wiki: 🎻Orchestrator`). `<project space>` carries the project's topic emoji, as its project note and sidebar project are named, and every worker space starts with it too, so orchestrator and workers nest under one project. Before starting another orchestrator, search `hc ls --json --label workstreams.role=orchestrator --label 'workstreams.project=<project name>'`. There is at most one live orchestrator per project; kind describes its job, not a separate slot. Oncall has one global Oncall orchestrator; report its address instead of starting another.
 
 ## Receiving work
 

@@ -31,7 +31,7 @@ perl -MFcntl=:flock -e '
     if [[ -s $wrapped ]]; then
       marker=$(jq -ce '\''select((.at | type) == "number" and (.roles | type) == "array")'\'' "$wrapped") || exit 1
     fi
-    if [[ -s $base ]]; then old=$(cat "$base") || exit 1; else old='\''{"space":"📟 Oncall","roles":{}}'\''; fi
+    if [[ -s $base ]]; then old=$(cat "$base") || exit 1; else old='\''{"space":"📟 Oncall: 🎻Orchestrator","roles":{}}'\''; fi
     jq -n --argjson old "$old" --slurpfile input "$input" --argjson marker "$marker" --argjson now "$now" --argjson week_start "$week_start" --argjson end "$end" '\''
       $old | .roles = ((.roles // {}) + (reduce ($input[0].roles | to_entries[]) as $role ({};
         ($old.roles[$role.key] // {}) as $prior |
@@ -42,7 +42,7 @@ perl -MFcntl=:flock -e '
   elif [[ -s "$base" ]]; then
     jq -s '\''.[0] as $base | .[1] as $update | ($base + $update) | .roles = (($base.roles // {}) + $update.roles)'\'' "$base" "$input" >"$output" || exit 1
   else
-    jq '\''.space = (.space // "📟 Oncall")'\'' "$input" >"$output" || exit 1
+    jq '\''.space = (.space // "📟 Oncall: 🎻Orchestrator")'\'' "$input" >"$output" || exit 1
   fi
   mv "$output" "$base"
 ' _ "$state/window.json" "$input" "$output" "$mode" "$week" "$now" "$week_start" "$end"
