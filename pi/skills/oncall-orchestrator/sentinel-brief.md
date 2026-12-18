@@ -1,6 +1,6 @@
 # Oncall role sentinel
 
-Run this in an asynchronous bash job in this omp session, setting the bash tool's `timeout: 0` explicitly:
+Run this with the bash tool as a plain command with `timeout: 0`, and without the `name` parameter. A named service has no Slack MCP commands, and the script exits with code 3 if it is started that way. The plain command moves to the background on its own after a minute.
 
 ```sh
 (source ~/.pi/agent/skills/oncall-orchestrator/scripts/role-watch.sh)

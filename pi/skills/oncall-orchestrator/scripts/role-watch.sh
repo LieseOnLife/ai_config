@@ -10,6 +10,12 @@ check=${ONCALL_ROLE_CHECK:-$here/role-check.sh}
 start=${ONCALL_START:-$here/start.sh}
 mkdir -p "$state" "$supervisor" || exit 1
 role_log() { printf '%s %s\n' "$(date '+%F %T')" "$1" >>"$state/role-watch.log"; }
+# The Slack MCP commands exist only in an omp session's own bash, not in a named background service.
+if [[ -z ${ONCALL_ROLE_FIXTURE:-} ]] && ! type mcp__slack_search_channels >/dev/null 2>&1; then
+  role_log 'Slack MCP commands unavailable here: start role-watch as a plain bash job (timeout 0), not a named service'
+  echo 'role-watch: Slack MCP commands unavailable; start it as a plain bash job with timeout 0, not a named service' >&2
+  exit 3
+fi
 update_topic() {
   local response topic ih itar have_ih have_itar now days week week_start remaining end
   if [[ -n ${ONCALL_ROLE_FIXTURE:-} ]]; then
