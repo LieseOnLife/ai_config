@@ -226,6 +226,8 @@ while IFS=$'\x1f' read -r -u 3 addr tstatus turn; do
   seen_addrs="${seen_addrs:-} $addr "
 
   if at_shell "$info"; then
+    # Oncall orchestrators and the role sentinel are restarted only by their own role-window launchers.
+    if jq -e '.labels["workstreams.kind"] == "oncall" or .labels["workstreams.role"] == "sentinel"' <<<"$info" >/dev/null 2>&1; then continue; fi
     # omp left this terminal and it's back at the prompt.
     # Restore a turn cut off mid-flight, or a 🔁 agent that died while its background jobs ran.
     state=$(turn_state "$session")

@@ -24,11 +24,11 @@ After each successful lookup, pipe every looked-up role as JSON into `~/.pi/agen
 
 Run `~/.pi/agent/skills/oncall-orchestrator/scripts/start.sh` (the shared guarded launcher uses `open-tab.sh --host herdr --agent omp` and the orchestrator overlay). Report its returned address. If Saje holds no role, start nothing. If Herdr is unavailable, report the launch command and do not claim it started.
 
-Count unchecked capture lines, including 🚩-prefixed lines, and include `Captures waiting for /evening: N` in the final reply. A missing note means zero:
+Count unchecked capture lines plus every `🚩 staged` line (checked or not, a staged change waits for an interactive `/evening`), and include `Captures waiting for /evening: N` in the final reply. A missing note means zero:
 
 ```sh
 file="$HOME/Obsidian/Tech-2/Topics/🎣 Captures.md"
-if [[ -f "$file" ]]; then grep -Ec '^[[:space:]]*(🚩[[:space:]]*)?-[[:space:]]+\[ \]' "$file" || true; else echo 0; fi
+if [[ -f "$file" ]]; then grep -Ec '^[[:space:]]*(🚩[[:space:]]*)?-[[:space:]]+\[ \]|🚩 staged' "$file" || true; else echo 0; fi
 ```
 
 ### Step 0.5: Catch Up AI Sessions
