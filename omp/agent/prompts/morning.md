@@ -28,7 +28,7 @@ Count unchecked capture lines plus every `🚩 staged` line (checked or not, a s
 
 ```sh
 file="$HOME/Obsidian/Tech-2/Topics/🎣 Captures.md"
-if [[ -f "$file" ]]; then grep -Ec '^[[:space:]]*(🚩[[:space:]]*)?-[[:space:]]+\[ \]|🚩 staged' "$file" || true; else echo 0; fi
+if [[ -f "$file" ]]; then grep -Ec '^[[:space:]]*(🚩[[:space:]]*)?-[[:space:]]+\[( \]|[xX]\][[:space:]]+🚩 staged)' "$file" || true; else echo 0; fi
 ```
 
 ### Step 0.5: Catch Up AI Sessions
