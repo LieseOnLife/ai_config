@@ -115,6 +115,10 @@ printf '%s\n' '{"ts":"1797431400","timer":"2020-01-01"}' >"$tmp/handover-root/we
 jq -nc --argjson end "$((wrap_now + 600))" '{roles:{primary:{confirmed:true,start:123,end:$end},ih:{confirmed:true,start:456,end:($end + 500)}}}' >"$tmp/handover-root/window.json"
 BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$wrap_now" ONCALL_STATE_DIR="$tmp/handover-root" bash "$here/watch.sh" --state-dir "$tmp/handover-root/week" --once >/dev/null || fail 'remember confirmed roles'
 jq -e '.primary.confirmed and .primary.start == 123' "$tmp/handover-root/week/confirmed-roles.json" >/dev/null || fail 'confirmed role not persisted'
+# A still-confirmed role whose window start moved is not a handover.
+jq '.roles.ih.start = 789' "$tmp/handover-root/window.json" >"$tmp/handover-root/new" && mv "$tmp/handover-root/new" "$tmp/handover-root/window.json"
+BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$wrap_now" ONCALL_STATE_DIR="$tmp/handover-root" bash "$here/watch.sh" --state-dir "$tmp/handover-root/week" --once >/dev/null || fail 'moved start'
+if jq -e 'select(.kind == "wrap" and .id == "ih")' "$tmp/handover-root/week/events.jsonl" >/dev/null 2>&1; then fail 'moved start treated as handover'; fi
 jq '.roles.primary = {confirmed:false,start:999,end:9999}' "$tmp/handover-root/window.json" >"$tmp/handover-root/new" && mv "$tmp/handover-root/new" "$tmp/handover-root/window.json"
 jq -r '.eid' "$tmp/handover-root/week/events.jsonl" >"$tmp/handover-root/week/acked.txt"
 out=$(BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$((wrap_now + 1))" ONCALL_STATE_DIR="$tmp/handover-root" bash "$here/watch.sh" --state-dir "$tmp/handover-root/week" --once) || fail 'handover wrap'

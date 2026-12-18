@@ -39,13 +39,14 @@ For a new or replacement worker, use the `orchestrator` skill's allocator and `s
 
 ```sh
 hc exec --on "$ws" --timeout 600 -- sh -c 'git -C ~/dd/"$1" fetch -q origin' _ "$repo" || exit 1
-# Review: detached worktree at the review ref.
-hc exec --on "$ws" --timeout 600 -- sh -c 'git -C ~/dd/"$1" worktree add --detach ~/dd/"$1"-worktrees/oncall-"$2" "$3"' _ "$repo" "$id" "$ref" || exit 1
-# Changes: use this instead of the review command.
-hc exec --on "$ws" --timeout 600 -- sh -c 'git -C ~/dd/"$1" worktree add -b saje/oncall-"$2" ~/dd/"$1"-worktrees/oncall-"$2" "$3"' _ "$repo" "$id" "$ref" || exit 1
+# A replacement worker reuses the item's existing worktree (and its unfinished work); only a new one is created.
+# mode=--detach for a review; mode="-b saje/oncall-<id>" for changes.
+made=$(hc exec --on "$ws" --timeout 600 -- sh -c 'p="$HOME/dd/$1-worktrees/oncall-$2"; if git -C ~/dd/"$1" worktree list --porcelain | grep -qxF "worktree $p"; then echo reuse; else git -C ~/dd/"$1" worktree add $4 "$p" "$3" >/dev/null && echo new; fi' _ "$repo" "$id" "$ref" "$mode") || exit 1
 folder=$(hc exec --on "$ws" --timeout 600 -- sh -c 'printf "%s/dd/%s-worktrees/oncall-%s" "$HOME" "$1" "$2"' _ "$repo" "$id") || exit 1
-status=$(hc exec --on "$ws" --timeout 600 -- git -C "$folder" status --porcelain) || exit 1
-[[ -z "$status" ]] || { echo "worktree is not clean: $folder" >&2; exit 1; }
+if [[ $made == new ]]; then
+  status=$(hc exec --on "$ws" --timeout 600 -- git -C "$folder" status --porcelain) || exit 1
+  [[ -z "$status" ]] || { echo "new worktree is not clean: $folder" >&2; exit 1; }
+fi
 ~/.pi/agent/skills/split-agent/scripts/open-tab.sh --host herdr --machine "$ws" --agent omp --brief "$brief" --name "$name" --new-space "$space" --folder "$folder"
 ```
 

@@ -300,7 +300,7 @@ while :; do
       def wrap($key; $role; $reason): {kind:"wrap",id:$key,start:$role.start,end:$role.end,reason:$reason,eid:("wrap:" + $key + ":" + ($role.start | tostring) + ":" + ($role.end | tostring))};
       .roles as $current |
       {events: ([ $previous | to_entries[] | . as $old | $current[$old.key] as $role |
-          select($role.confirmed == false or ($role.confirmed == true and $role.start != $old.value.start)) |
+          select($role.confirmed == false) |
           wrap($old.key; $old.value; "handover") ] +
         [ $current | to_entries[] | select(.value.confirmed == true and (.value.end | type) == "number" and .value.end <= $now) | wrap(.key; .value; "end") ]),
        seen: ($previous + ($current | with_entries(select(.value.confirmed == true))))}' "$window") || exit 1
