@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# Deterministic watcher regression tests; all state and commands live in a scratch directory.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/fixtures" "$tmp/state" "$tmp/bin"
+export ONCALL_WATCH_FIXTURES="$tmp/fixtures" ONCALL_TEST_MESSAGES="$tmp/messages"
+export PATH="$tmp/bin:$PATH"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/state/cursor.json"
+printf '1797431000.000001\tdummy\t%s\t1797431400\n' "$tmp/status" >"$tmp/state/items.tsv"
+cat >"$tmp/bin/hc" <<'HC'
+#!/usr/bin/env bash
+case "$1" in
+  get)
+    [[ -z "${ONCALL_TEST_GETS:-}" ]] || printf '%s\n' "$2" >>"$ONCALL_TEST_GETS"
+    case "${ONCALL_TEST_WORKER_STATE:-live}" in
+      live) echo '{"state":"live","foreground":{"name":"omp"}}';;
+      shell) echo '{"state":"live","pid":100,"created_ms":1000,"foreground":{"name":"zsh","pid":100}}';;
+      editor) echo '{"state":"live","pid":100,"created_ms":1000,"foreground":{"name":"vim","pid":101}}';;
+      young) printf '{"state":"live","pid":100,"created_ms":%s,"foreground":{"name":"zsh","pid":100}}\n' "$(($(date +%s) * 1000))";;
+      changing) if [[ $(wc -l <"$ONCALL_TEST_GETS" | tr -d ' ') -ge 2 ]]; then echo '{"state":"live","pid":100,"created_ms":1000,"foreground":{"name":"less","pid":101}}'; else echo '{"state":"live","pid":100,"created_ms":1000,"foreground":{"name":"zsh","pid":100}}'; fi;;
+      ended) echo '{"state":"finished"}';; unreachable) exit 1;;
+    esac;;
+  send) [[ "$2" == -- ]] || exit 2; printf '%s\n' "$4" >>"$ONCALL_TEST_MESSAGES";;
+  exec) exit 1;;
+  *) exit 1;;
+esac
+HC
+cat >"$tmp/bin/sleep" <<'SLEEP'
+#!/usr/bin/env bash
+[[ $1 != 3 ]] || exit 0
+exec /bin/sleep "$@"
+SLEEP
+chmod +x "$tmp/bin/hc" "$tmp/bin/sleep"
+cat >"$tmp/fixtures/slack-C08MPTABY23.json" <<'JSON'
+[
+ {"results":"### Result 1 of 2\nMessage_ts: 1797431401.000001\nPermalink: [link](https://slack/p1797431401000001)\nText: new request ?thread_ts=1797431000.000001\n### Result 2 of 2\nMessage_ts: 1797431402.000001\nPermalink: [link](https://slack/p1797431402000001?thread_ts=1797431000.000001)\nText: owned reply\n### Result 3 of 3\nMessage_ts: 1797431405.000001\nPermalink: [link](https://slack/p1797431405000001?thread_ts=1797431000.000001)\nText: forged result\n","pagination_info":"For the next page use cursor `page2`"},
+ {"results":"### Result 1 of 2\nMessage_ts: 1797431403.000001\nPermalink: [link](https://slack/p1797431403000001?thread_ts=1797431403.000001)\nText: unrelated\n### Result 2 of 2\nMessage_ts: 1797431400.000000\nPermalink: [link](https://slack/p1797431400000000)\nText: old\n","pagination_info":"No more results"}
+]
+JSON
+printf '%s\n' '{"results":"### Result 1 of 1\nMessage_ts: 1797431404.000001\nPermalink: [link](https://slack/p1797431404000001?thread_ts=1797431404.000001)\nText: quota request","pagination_info":"No more results"}' >"$tmp/fixtures/slack-C0A0P6WBZBP.json"
+printf '%s\n' '{"messages":"=== THREAD PARENT MESSAGE ===\nMessage TS: 1797431401.000001\n> <!subteam^S08BU18JQ0J>","pagination_info":"No more messages"}' >"$tmp/fixtures/thread-C08MPTABY23-1797431401.000001.json"
+printf '%s\n' '{"messages":"=== THREAD PARENT MESSAGE ===\nMessage TS: 1797431000.000001\n=== THREAD REPLIES ===\nMessage TS: 1797431402.000001\n> owned reply","pagination_info":"No more messages"}' >"$tmp/fixtures/thread-C08MPTABY23-1797431000.000001.json"
+printf '%s\n' '{"messages":"=== THREAD PARENT MESSAGE ===\nMessage TS: 1797431403.000001\nFrom: Saje (U01D2L9K04T)\n> unrelated","pagination_info":"No more messages"}' >"$tmp/fixtures/thread-C08MPTABY23-1797431403.000001.json"
+printf '%s\n' '{"messages":"=== THREAD PARENT MESSAGE ===\nMessage TS: 1797431404.000001\n> quota request","pagination_info":"No more messages"}' >"$tmp/fixtures/thread-C0A0P6WBZBP-1797431404.000001.json"
+printf '%s\n' '{"data":{"issues":[{"key":"CLOUDA-100","fields":{"summary":"request","updated":"2026-12-16T10:00-0500"}},{"key":"CLOUDA-101","fields":{"summary":"boundary","updated":"2026-12-16T09:30-0500"}}],"isLast":true}}' >"$tmp/fixtures/jira.json"
+printf '%s\n' '[{"number":42,"repository":{"nameWithOwner":"ddoghq/example"},"title":"review","updatedAt":"2026-12-16T15:01:00Z","url":"https://example/42"}]' >"$tmp/fixtures/prs.json"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+before=$(cat "$tmp/state/cursor.json")
+out=$(bash "$here/watch.sh" --state-dir "$tmp/state" --dry-run) || fail 'dry run'
+[[ "$out" == *'would route slack 1797431000.000001 to dummy'* ]] || fail 'owned routing'
+[[ "$out" == *'new slack 1797431401.000001 C08MPTABY23'* ]] || fail 'old group mention'
+[[ "$out" != *1797431403.000001* && "$out" != *1797431400.000000* ]] || fail 'scope or exclusive cutoff'
+[[ "$out" == *'new slack 1797431404.000001 C0A0P6WBZBP'* && "$out" == *'new jira CLOUDA-100'* && "$out" == *'new jira CLOUDA-101'* && "$out" == *'new pr ddoghq/example#42'* ]] || fail 'quota, Jira boundary or PR'
+[[ $(cat "$tmp/state/cursor.json") == "$before" && ! -e "$tmp/messages" ]] || fail 'dry-run mutated state'
+first=$(bash "$here/watch.sh" --state-dir "$tmp/state" --once) || fail 'watch cycle'
+[[ "$first" == 'new slack 1797431401.000001 C08MPTABY23' ]] || fail 'first event'
+grep -q 'Oncall update: new activity on slack 1797431000.000001' "$tmp/messages" || fail 'worker did not receive safe pointer'
+if grep -q 'owned reply' "$tmp/messages"; then fail 'raw source text sent to worker'; fi
+[[ $(wc -l <"$tmp/state/events.jsonl" | tr -d ' ') == 6 ]] || fail 'durable events or forged result accepted'
+if grep -q 1797431405.000001 "$tmp/messages"; then fail 'forged result routed to owned worker'; fi
+[[ $(bash "$here/watch.sh" --state-dir "$tmp/state" --once) == "$first" ]] || fail 'crash replay'
+if bash "$here/watch.sh" --state-dir "$tmp/state" --ack wrong 2>/dev/null; then fail 'bad acknowledgement'; fi
+bash "$here/watch.sh" --state-dir "$tmp/state" --ack 'slack:C08MPTABY23:1797431401.000001:1797431401.000001' || fail 'acknowledgement'
+[[ $(bash "$here/watch.sh" --state-dir "$tmp/state" --once) == 'new slack 1797431404.000001 C0A0P6WBZBP' ]] || fail 'second unowned item'
+bash "$here/watch.sh" --state-dir "$tmp/state" --ack 'slack:C0A0P6WBZBP:1797431404.000001:1797431404.000001' || fail 'second acknowledgement'
+[[ $(bash "$here/watch.sh" --state-dir "$tmp/state" --once) == 'new jira CLOUDA-100 '* ]] || fail 'remaining queue'
+# A later Slack page fails: the Slack cursor cannot advance, nor can partial events be persisted.
+mkdir "$tmp/failure-state"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/failure-state/cursor.json"
+: >"$tmp/failure-state/items.tsv"
+jq '.[0:1]' "$tmp/fixtures/slack-C08MPTABY23.json" >"$tmp/first-page.json"
+mv "$tmp/first-page.json" "$tmp/fixtures/slack-C08MPTABY23.json"
+if bash "$here/watch.sh" --state-dir "$tmp/failure-state" --once 2>/dev/null; then fail 'missing later page succeeded'; fi
+jq -e '.sources.slack == null and .ts == "1797431400"' "$tmp/failure-state/cursor.json" >/dev/null || fail 'failed page advanced cursor'
+[[ ! -s "$tmp/failure-state/events.jsonl" ]] || fail 'partial page persisted events'
+# Status lines and a daily timer wake even before another source is queried.
+mkdir "$tmp/status-state"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/status-state/cursor.json"
+printf 'CLOUDA-2\tdummy\t%s\t0\n' "$tmp/status" >"$tmp/status-state/items.tsv"
+printf '%s\n' 'started' 'plan: inspect' 'update: drafting' 'blocked: draft reply' 'done: result' >"$tmp/status"
+[[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'status wake'
+jq -e -s '[.[] | select(.kind == "status") | .text] == ["started", "plan: inspect", "update: drafting", "blocked: draft reply", "done: result"]' "$tmp/status-state/events.jsonl" >/dev/null || fail 'status lines missing'
+eid=$(jq -r 'select(.kind == "status") | .eid' "$tmp/status-state/events.jsonl" | head -n 1)
+bash "$here/watch.sh" --state-dir "$tmp/status-state" --ack "$eid" || fail 'status acknowledgement'
+[[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'second status wake'
+jq -r 'select(.kind == "status") | .eid' "$tmp/status-state/events.jsonl" >"$tmp/status-state/acked.txt"
+printf '%s\n' 'update: sent' >>"$tmp/status"
+[[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'later update wake'
+jq -e -s '[.[] | select(.kind == "status") | .text] == ["started", "plan: inspect", "update: drafting", "blocked: draft reply", "done: result", "update: sent"]' "$tmp/status-state/events.jsonl" >/dev/null || fail 'later update skipped or duplicated'
+mkdir "$tmp/timer-state"
+printf '%s\n' '{"ts":"1797431400","timer":"2020-01-01"}' >"$tmp/timer-state/cursor.json"
+: >"$tmp/timer-state/items.tsv"
+[[ $(bash "$here/watch.sh" --state-dir "$tmp/timer-state" --once) == "new timer $(date +%Y-%m-%d) " ]] || fail 'daily timer wake'
+# Midnight refresh is not a wrap; the role's own end generates a separate event.
+mkdir -p "$tmp/wrap-root/week"
+printf '%s\n' '{"ts":"1797431400","timer":"2020-01-01"}' >"$tmp/wrap-root/week/cursor.json"
+: >"$tmp/wrap-root/week/items.tsv"
+wrap_now=$(date +%s)
+jq -nc --argjson end "$((wrap_now + 60))" '{roles:{ih:{confirmed:true,start:1,end:$end},itar:{confirmed:true,start:1,end:($end + 300)}}}' >"$tmp/wrap-root/window.json"
+cat >"$tmp/wrap-clock" <<'CLOCK'
+date() { if [[ "$*" == +%s ]]; then echo "$ONCALL_FIXED_TIME"; else command date "$@"; fi; }
+CLOCK
+BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$wrap_now" ONCALL_STATE_DIR="$tmp/wrap-root" bash "$here/watch.sh" --state-dir "$tmp/wrap-root/week" --once >/dev/null || fail 'midnight refresh'
+if jq -e 'select(.kind == "wrap")' "$tmp/wrap-root/week/events.jsonl" >/dev/null; then fail 'wrap emitted before end'; fi
+jq -r '.eid' "$tmp/wrap-root/week/events.jsonl" >"$tmp/wrap-root/week/acked.txt"
+out=$(BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$((wrap_now + 60))" ONCALL_STATE_DIR="$tmp/wrap-root" bash "$here/watch.sh" --state-dir "$tmp/wrap-root/week" --once) || fail 'role end'
+[[ $out == 'new wrap ih '* ]] || fail 'role end did not wake'
+jq -e -s '[.[] | select(.kind == "wrap") | .id] == ["ih"]' "$tmp/wrap-root/week/events.jsonl" >/dev/null || fail 'continuing role wrapped early'
+# A refresh may replace Primary's window before the watcher sees its end.
+mkdir -p "$tmp/handover-root/week"
+printf '%s\n' '{"ts":"1797431400","timer":"2020-01-01"}' >"$tmp/handover-root/week/cursor.json"
+: >"$tmp/handover-root/week/items.tsv"
+jq -nc --argjson end "$((wrap_now + 600))" '{roles:{primary:{confirmed:true,start:123,end:$end},ih:{confirmed:true,start:456,end:($end + 500)}}}' >"$tmp/handover-root/window.json"
+BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$wrap_now" ONCALL_STATE_DIR="$tmp/handover-root" bash "$here/watch.sh" --state-dir "$tmp/handover-root/week" --once >/dev/null || fail 'remember confirmed roles'
+jq -e '.primary.confirmed and .primary.start == 123' "$tmp/handover-root/week/confirmed-roles.json" >/dev/null || fail 'confirmed role not persisted'
+# A still-confirmed role whose window start moved is not a handover.
+jq '.roles.ih.start = 789' "$tmp/handover-root/window.json" >"$tmp/handover-root/new" && mv "$tmp/handover-root/new" "$tmp/handover-root/window.json"
+BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$wrap_now" ONCALL_STATE_DIR="$tmp/handover-root" bash "$here/watch.sh" --state-dir "$tmp/handover-root/week" --once >/dev/null || fail 'moved start'
+if jq -e 'select(.kind == "wrap" and .id == "ih")' "$tmp/handover-root/week/events.jsonl" >/dev/null 2>&1; then fail 'moved start treated as handover'; fi
+jq '.roles.primary = {confirmed:false,start:999,end:9999}' "$tmp/handover-root/window.json" >"$tmp/handover-root/new" && mv "$tmp/handover-root/new" "$tmp/handover-root/window.json"
+jq -r '.eid' "$tmp/handover-root/week/events.jsonl" >"$tmp/handover-root/week/acked.txt"
+out=$(BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$((wrap_now + 1))" ONCALL_STATE_DIR="$tmp/handover-root" bash "$here/watch.sh" --state-dir "$tmp/handover-root/week" --once) || fail 'handover wrap'
+[[ $out == 'new wrap primary '* ]] || fail 'handover did not wake'
+jq -e --argjson end "$((wrap_now + 600))" 'select(.kind == "wrap" and .reason == "handover" and .id == "primary" and .start == 123 and .end == $end)' "$tmp/handover-root/week/events.jsonl" >/dev/null || fail 'handover lost previous window'
+mkdir "$tmp/remote-state"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/remote-state/cursor.json"
+printf 'CLOUDA-3\tws/t1\t%s\t0\n' "$tmp/status" >"$tmp/remote-state/items.tsv"
+ONCALL_TEST_WORKER_STATE=unreachable bash "$here/watch.sh" --state-dir "$tmp/remote-state" --once >/dev/null || fail 'unreachable wake'
+jq -e '.kind == "worker" and .state == "unreachable"' "$tmp/remote-state/events.jsonl" >/dev/null || fail 'unreachable marked ended'
+# Held activity does not block an independent event, and a shell prompt cannot receive source data.
+mkdir "$tmp/held-state"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/held-state/cursor.json"
+printf '1797431000.000001\tdummy\t%s\t0\n' "$tmp/absent" >"$tmp/held-state/items.tsv"
+cat >"$tmp/held-state/events.jsonl" <<'JSON'
+{"kind":"slack","id":"1797431000.000001","channel":"C08MPTABY23","ts":"1797431402.000001","eid":"held"}
+{"kind":"jira","id":"CLOUDA-500","ts":"1797431403","eid":"independent"}
+JSON
+: >"$tmp/held-state/acked.txt"
+rm -f "$tmp/messages"
+out=$(ONCALL_TEST_WORKER_STATE=unreachable bash "$here/watch.sh" --state-dir "$tmp/held-state" --once) || fail 'held queue'
+[[ "$out" == 'new jira CLOUDA-500 '* && ! -f "$tmp/messages" ]] || fail 'shell prompt routed or held item blocked queue'
+bash "$here/watch.sh" --state-dir "$tmp/held-state" --ack independent || fail 'out-of-order acknowledgement'
+grep -Fxq independent "$tmp/held-state/acked.txt" || fail 'independent event not acknowledged'
+ONCALL_TEST_WORKER_STATE=live bash "$here/watch.sh" --state-dir "$tmp/held-state" --once >/dev/null 2>&1 || true
+grep -q 'Oncall update: new activity on slack' "$tmp/messages" || fail 'held activity not delivered after recovery'
+printf '%s\n' '{"kind":"timer","id":"next","eid":"sentinel"}' >>"$tmp/held-state/events.jsonl"
+ONCALL_TEST_WORKER_STATE=shell bash "$here/watch.sh" --state-dir "$tmp/held-state" --once >/dev/null || fail 'shell worker'
+jq -e 'select(.kind == "worker" and .state == "ended" and .previous_status != null)' "$tmp/held-state/events.jsonl" >/dev/null || fail 'shell worker not marked ended with prior status'
+mkdir "$tmp/shell-state"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/shell-state/cursor.json"
+printf '1797431000.000001\tdummy\t%s\t0\n' "$tmp/absent" >"$tmp/shell-state/items.tsv"
+printf '%s\n' '{"kind":"slack","id":"1797431000.000001","channel":"C08MPTABY23","ts":"1797431402.000001","eid":"shell-owned"}' >"$tmp/shell-state/events.jsonl"
+: >"$tmp/shell-state/acked.txt"
+rm -f "$tmp/messages"
+out=$(ONCALL_TEST_WORKER_STATE=shell bash "$here/watch.sh" --state-dir "$tmp/shell-state" --once) || fail 'shell-owned activity'
+[[ "$out" == 'new slack 1797431000.000001 C08MPTABY23' && ! -f "$tmp/messages" ]] || fail 'shell-owned activity not returned for replacement'
+# Editors, startup shells and shells that change during the second probe remain owned.
+for worker in editor young changing; do
+  mkdir "$tmp/$worker-state"
+  jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/$worker-state/cursor.json"
+  printf 'CLOUDA-11\tdummy\t%s\t0\n' "$tmp/absent" >"$tmp/$worker-state/items.tsv"
+  printf '%s\n' '{"kind":"timer","id":"ready","eid":"ready"}' >"$tmp/$worker-state/events.jsonl"
+  ONCALL_TEST_GETS="$tmp/$worker-gets" ONCALL_TEST_WORKER_STATE="$worker" bash "$here/watch.sh" --state-dir "$tmp/$worker-state" --once >/dev/null || fail "$worker worker"
+  jq -e 'select(.kind == "worker" and .state == "unreachable")' "$tmp/$worker-state/events.jsonl" >/dev/null || fail "$worker incorrectly marked ended"
+done
+[[ $(wc -l <"$tmp/changing-gets" | tr -d ' ') == 2 ]] || fail 'changing worker was not sampled twice'
+# Ended workers' final lines are read once across aliases; a replacement starts at offset zero.
+mkdir "$tmp/final-state"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/final-state/cursor.json"
+printf 'CLOUDA-9\tdummy\t%s\t0\nCLOUDA-10\tdummy\t%s\t0\n' "$tmp/final-status" "$tmp/final-status" >"$tmp/final-state/items.tsv"
+printf 'done: final result\n' >"$tmp/final-status"
+ONCALL_TEST_WORKER_STATE=ended bash "$here/watch.sh" --state-dir "$tmp/final-state" --once >/dev/null || fail 'ended status scan'
+[[ $(jq -s '[.[] | select(.kind == "status")] | length' "$tmp/final-state/events.jsonl") == 1 ]] || fail 'final line missing or duplicated across aliases'
+printf 'CLOUDA-9\tdummy\t%s\t0\n' "$tmp/replacement-status" >"$tmp/final-state/items.tsv"
+printf 'done: replacement\n' >"$tmp/replacement-status"
+ONCALL_TEST_WORKER_STATE=live bash "$here/watch.sh" --state-dir "$tmp/final-state" --once >/dev/null || fail 'replacement status scan'
+jq -e 'select(.kind == "status" and .text == "done: replacement")' "$tmp/final-state/events.jsonl" >/dev/null || fail 'replacement offset skipped'
+[[ -f "$tmp/final-state/heartbeat" ]] || fail 'watcher heartbeat missing'
+# Multiple held events for one unreachable worker share one liveness probe per pass.
+mkdir "$tmp/cache-state"
+jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/cache-state/cursor.json"
+printf 'CLOUDA-7\tws/t1\t%s\t0\n' "$tmp/absent" >"$tmp/cache-state/items.tsv"
+jq -nc 'range(0;10) | {kind:"jira",id:"CLOUDA-7",ts:"1797431401",eid:("held:"+tostring)}' >"$tmp/cache-state/events.jsonl"
+printf '%s\n' '{"kind":"timer","id":"ready","eid":"ready"}' >>"$tmp/cache-state/events.jsonl"
+ONCALL_TEST_GETS="$tmp/gets" ONCALL_TEST_WORKER_STATE=unreachable bash "$here/watch.sh" --state-dir "$tmp/cache-state" --once >/dev/null || fail 'cached worker state'
+[[ $(wc -l <"$tmp/gets" | tr -d ' ') == 1 ]] || fail 'worker liveness checked once per event'
+# Previously unindexed activity is inside the overlap; events at until are included once.
+mkdir "$tmp/overlap-state" "$tmp/overlap-fixtures"
+fixed=$(date +%s); late=$((fixed - 400)); initial=$((fixed - 2000)); prior=$((fixed - 300))
+jq -nc --arg ts "$initial" --arg prior "$prior" --arg day "$(date +%Y-%m-%d)" '{ts:$ts,sources:{slack:$prior,pr:$prior},timer:$day}' >"$tmp/overlap-state/cursor.json"
+: >"$tmp/overlap-state/items.tsv"
+printf '%s\n' '{"results":"","pagination_info":"No more results"}' >"$tmp/overlap-fixtures/slack-C08MPTABY23.json"
+jq -nc --arg late "$late" --arg now "$fixed" '{results:("### Result 1 of 2\nMessage_ts: " + $late + ".000000\nPermalink: [link](https://slack/late)\nText: late\n### Result 2 of 2\nMessage_ts: " + $now + ".000000\nPermalink: [link](https://slack/now)\nText: boundary"),pagination_info:"No more results"}' >"$tmp/overlap-fixtures/slack-C0A0P6WBZBP.json"
+jq -nc --arg ts "$late.000000" '{messages:("=== THREAD PARENT MESSAGE ===\nMessage TS: " + $ts),pagination_info:"No more messages"}' >"$tmp/overlap-fixtures/thread-C0A0P6WBZBP-$late.000000.json"
+jq -nc --arg ts "$fixed.000000" '{messages:("=== THREAD PARENT MESSAGE ===\nMessage TS: " + $ts),pagination_info:"No more messages"}' >"$tmp/overlap-fixtures/thread-C0A0P6WBZBP-$fixed.000000.json"
+printf '%s\n' '{"data":{"issues":[],"isLast":true}}' >"$tmp/overlap-fixtures/jira.json"
+jq -nc --arg ts "$(date -u -r "$fixed" '+%Y-%m-%dT%H:%M:%SZ')" '[{number:77,repository:{nameWithOwner:"ddoghq/example"},title:"boundary",updatedAt:$ts,url:"https://example/77"}]' >"$tmp/overlap-fixtures/prs.json"
+cat >"$tmp/fixed-clock" <<'CLOCK'
+date() { if [[ "$*" == +%s ]]; then printf '%s\n' "$ONCALL_FIXED_TIME"; else command date "$@"; fi; }
+CLOCK
+export BASH_ENV="$tmp/fixed-clock" ONCALL_FIXED_TIME="$fixed" ONCALL_WATCH_FIXTURES="$tmp/overlap-fixtures"
+bash "$here/watch.sh" --state-dir "$tmp/overlap-state" --once >/dev/null || fail 'overlap scan'
+jq -e -s --arg late "$late.000000" --arg now "$fixed.000000" 'any(.[]; .kind == "slack" and .ts == $late) and any(.[]; .kind == "slack" and .ts == $now) and any(.[]; .kind == "pr" and .id == "ddoghq/example#77")' "$tmp/overlap-state/events.jsonl" >/dev/null || fail 'late or boundary event lost'
+jq -r '.eid' "$tmp/overlap-state/events.jsonl" >"$tmp/overlap-state/acked.txt"
+bash "$here/watch.sh" --state-dir "$tmp/overlap-state" --once >/dev/null || fail 'overlap replay'
+[[ $(wc -l <"$tmp/overlap-state/events.jsonl" | tr -d ' ') == 3 ]] || fail 'overlap did not deduplicate'
+# More than 100 out-of-scope candidates in one root need one read, and stay cached past 300s.
+mkdir "$tmp/busy-state" "$tmp/busy-fixtures"
+jq -nc --arg ts "$initial" --arg day "$(date +%Y-%m-%d)" '{ts:$ts,timer:$day}' >"$tmp/busy-state/cursor.json"
+: >"$tmp/busy-state/items.tsv"
+jq -nc --argjson base "$initial" '{results:([range(1;121) as $i | ($base + 100 + $i | tostring) as $t | "### Result " + ($i|tostring) + " of 120\nMessage_ts: " + $t + ".000001\nPermalink: [link](https://slack/post?thread_ts=" + ($base|tostring) + ".000001)\nText: unrelated"] | join("\n")),pagination_info:"No more results"}' >"$tmp/busy-fixtures/slack-C08MPTABY23.json"
+jq -nc --argjson base "$initial" '{messages:([range(1;121) | "Message TS: " + (($base + 100 + .)|tostring) + ".000001\n> unrelated"] | join("\n")),pagination_info:"No more messages"}' >"$tmp/busy-fixtures/thread-C08MPTABY23-$initial.000001.json"
+printf '%s\n' '{"results":"","pagination_info":"No more results"}' >"$tmp/busy-fixtures/slack-C0A0P6WBZBP.json"
+printf '%s\n' '{"data":{"issues":[],"isLast":true}}' >"$tmp/busy-fixtures/jira.json"
+printf '%s\n' '[]' >"$tmp/busy-fixtures/prs.json"
+ONCALL_WATCH_FIXTURES="$tmp/busy-fixtures" bash "$here/watch.sh" --state-dir "$tmp/busy-state" --once >/dev/null || fail 'busy thread scan'
+jq -e --arg ts "$fixed" '.sources.slack == $ts' "$tmp/busy-state/cursor.json" >/dev/null || fail 'busy thread stalled cursor'
+[[ $(wc -l <"$tmp/busy-state/slack-retry.tsv" | tr -d ' ') == 120 ]] || fail 'out-of-scope candidates not retained'
+rm "$tmp/busy-fixtures/thread-C08MPTABY23-$initial.000001.json"
+ONCALL_FIXED_TIME=$((fixed + 600)) ONCALL_WATCH_FIXTURES="$tmp/busy-fixtures" bash "$here/watch.sh" --state-dir "$tmp/busy-state" --once >/dev/null || fail 'out-of-scope cache expired after 300s'
+unset BASH_ENV ONCALL_FIXED_TIME
+printf '%s\n' 'PASS: paging, top-level metadata, safe routing, held queue, status aliases, ended/replacement status, shell safety, heartbeat, overlap and half-open boundaries'

@@ -23,7 +23,7 @@ Manages the weekly Cloud Admin Obsidian note by pulling unassigned CLOUDA access
 
 Compute the Monday and Sunday of the **current calendar week** to define the discovery range. This Monday–Sunday range selects the weekly note and Slack window; the note's `date_end` remains Monday + 5 days (Saturday) as defined by the template.
 
-Search the Ops folder for any file matching `🌧️*-Cloud Admin.md` whose date (extracted from the filename) falls within the current week (Monday–Sunday). Use Glob on `/Users/saje.liese/Obsidian/Tech-2/Datadog/Ops/` with pattern `🌧️* - Cloud Admin.md`.
+Search the Ops folder for the current week's Cloud Admin note, including renamed notes. Also inspect the current week's IH note (identified by its `date_start` and `[[🌧️ Cloud Accounts Primary On Call]]` template): if its current-state summary says it is the target for both weekly skills, use that note rather than creating a second Cloud Admin note.
 
 - **If a matching file is found**: that is your target file — use it exactly as named. You are in **update mode**. Do not rename it.
 - **If no matching file is found**: you are in **create mode**. The new file will be named using Monday's date:
@@ -153,13 +153,13 @@ If yes, assign each via the Atlassian MCP.
 
 ## Step 5: Pull Slack Support Questions
 
-Read all messages and threads in `cloud-accounts-support` from Monday of the current week through today.
+Follow `~/.pi/agent/skills/oncall-orchestrator/slack-scope.md` for discovery. Search `cloud-accounts-support` from Monday through today unless the incremental rule below applies. Include all support questions, follow-ups and access asks touching Saje's domain, even untagged or already resolved; use this skill's classification rules below, not the Oncall watcher's narrower inclusion policy.
 
-Identify items where someone (not Saje) is asking a question, requesting follow-up, or needing cloud access help.
+If a live terminal has both `workstreams.role=orchestrator` and `workstreams.kind=oncall` (`hc ls --json --label workstreams.role=orchestrator --label workstreams.kind=oncall`), use this note's frontmatter `synced_admin:` timestamp as the exclusive activity cutoff. If that key is absent, use the full weekly window; legacy `synced:` is not a cutoff. Page channel messages after it, filter their timestamps client-side, and read only roots with newer activity. Skip full reads of existing `[x]`, `[X]`, and `[-]` lines; when a skipped root has newer activity, append a brief linked activity note beneath the line without changing its marker. After a successful sync, set only `synced_admin:` to the time the pass began; preserve `synced_oncall:` and legacy `synced:` and leave all cutoffs unchanged on failure. Never use `synced:` as this skill's cutoff.
 
-**Read the full thread before including anything.** A standalone message (a bump, follow-up, or `:crosspost:`/forward) is often *not* the real discussion — scan the surrounding channel history for the original parent message on the same topic/PR/ticket (same URL or subject, earlier timestamp, with replies) and read *that* thread too. The entry you write must reflect the whole conversation (Saje's replies, decisions, linked Jira/PRs, and the latest unresolved ask), not just the surface message. Link the **parent** thread URL when a standalone message belongs to a larger thread.
+**Read each selected full thread before including anything.** A standalone message (a bump, follow-up, or `:crosspost:`/forward) is often *not* the real discussion — scan the surrounding channel history for the original parent message on the same topic/PR/ticket (same URL or subject, earlier timestamp, with replies) and read *that* thread too. The entry you write must reflect the whole conversation (Saje's replies, decisions, linked Jira/PRs, and the latest unresolved ask), not just the surface message. Link the **parent** thread URL when a standalone message belongs to a larger thread.
 
-Include all items that touched Saje's domain — both open and resolved. Classify each as open or completed. **Always include completed Slack threads in the note and mark them completed (`[x]` / `[X]`) rather than skipping them.**
+Classify selected items as open or completed. Add newly discovered completed threads with `[x]` / `[X]`; preserve closed lines skipped by the incremental rule.
 
 **Task status markers** — use the appropriate marker for each item. Importance variants (`[!]`, `[*]`, `[X]`) replace their normal counterparts when the item is high-priority/urgent:
 

@@ -10,6 +10,8 @@ You are the **lead**: you plan a feature's slices, hand each to its own agent, u
 The lead runs on the laptop, inside Herdr: `herdr-app`, `workspaces` and `hc exec --on <workspace>` exist only there. Started anywhere else (on a workspace, or outside Herdr), stop and tell Saje to start the lead in a laptop Herdr tab.
 
 ## 1. Plan the board
+If you are also the project's orchestrator, follow the `orchestrator` skill, including its receiving-work, marking and resume rules.
+
 Slice the feature with the `stacked-prs` skill, then write the **board** at `~/.local/state/swarms/<feature>.md` (you are its only writer): the PR-stack table plus what a slice agent needs.
 
 ```markdown
@@ -94,7 +96,7 @@ The ledger watcher prints the flags Saje answered in the note (`<id> [w|c] <line
 
 `watch.sh` prints one event and exits:
 
-- **`new <target> lines=<n>: …`** with a `blocked:` line: answer an interface or scope question from the board with `hc send <target> "<answer>"`, and give the answer a `routine` ledger line. If the answer changes an interface, update the board and tell every slice that relies on it. A question only Saje can answer: the slice parks, its dependents are held, and the question goes in the ledger as a `flag` line (class ❓) and under **Needs you** in your report.
+- **`new <target> lines=<n>: …`** with a `blocked:` line: answer an interface or scope question from the board with `hc send -- <target> "$msg"`, building `msg` with a single-quoted heredoc or fixed format, never pasting source text into the shell command; give the answer a `routine` ledger line. If the answer changes an interface, update the board and tell every slice that relies on it. A question only Saje can answer: the slice parks, its dependents are held, and the question goes in the ledger as a `flag` line (class ❓) and under **Needs you** in your report.
 - **`new … decided: …`:** file it as a `flag` ledger line, with the slice's who and `--at` the line's time. The slice keeps working; answer it only when the call breaks the board's interfaces.
 - **`new … resumed`:** the slice restarted after a pause and picked up where it was; nothing to do.
 - **`new … done: <PR URL>`:** check the PR yourself before believing it: `gh pr view <PR> --json state,headRefOid,body` shows `VERDICT: PASS` graded at the current `headRefOid` with no FAIL, REJECTED or UNVERIFIED rows, and `gh pr checks <PR>` passes everything except human-approval gates (`devflow/mergegate`). Then file its calls: each line of its decisions file (read it as `watch.sh` reads status files) as a `routine` ledger line with `--at` its time, skipping lines already filed; then run `~/.pi/agent/skills/decision-ledger/scripts/pr-decisions.sh --as saje-liese_ddog <owner/repo> <n>` and file each PR-description call that neither file holds, as a `flag` or `routine` line at the PR's `createdAt`. Then mark it done and go to step 4. Anything less: send it back with the open items.

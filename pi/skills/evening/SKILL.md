@@ -12,7 +12,7 @@ description: End-of-day close-out for Saje's Tech-2 daily note. Captures last th
 - Task statuses come from the Obsidian Tasks plugin. Open: `[ ]`, `[/]`, `[\]`, `[<]`, `[?]`, `[!]`, `[*]`. Done: `[x]`, `[X]`, `[>]`. Cancelled: `[-]`. Other letters (`[i]`, `[I]`, `[k]`, `[w]`, `[f]`, `[b]` …) aren't tasks.
 - Dates on tasks: `➕` created, `⏳` scheduled, `📅` due, `✅` done, `❌` cancelled.
 - Helper: `scripts/other_sessions.py YYYY-MM-DD` (next to this file).
-- **Linked:** everything the summary, AI sessions bullets, or her notes name gets a link: PRs and repos as `[repo#N](url)`, Slack messages as permalinks, Google Docs and Jira as URLs, meetings and vault notes as `[[note|short name]]`, and tasks with a `^block-id` as `[[note#^block-id|text]]`. Take every target from a source: recaps, task lines, meeting callouts, `gh`, or the session file (recaps often give only a PR number; `rg -o 'https://github.com/[^" )]+' <row["file"]>` finds the URL). Check that each vault note and block ID exists before you link it. Anything with no findable link stays plain text. `LieseOnLife/*` repos need that account: `GH_TOKEN=$(gh auth token --user LieseOnLife) gh pr view …`.
+- **Linked:** everything the summary, AI sessions bullets, or her notes name gets a link: PRs and repos as `[repo#N](url)`, Slack messages as permalinks, Google Docs and Jira as URLs, meetings and vault notes as `[[note|short name]]`, and tasks with a `^block-id` as `[[note#^block-id|text]]`. Take every target from a source: recaps, task lines, meeting callouts, `gh`, or the session file (recaps often give only a PR number; `rg -o 'https://github.com/[^" )]+' <row["file"]>` finds the URL). Check that each vault note and block ID exists before you link it. Anything with no findable link stays plain text. For `LieseOnLife/*` PRs use `~/.pi/agent/skills/capture/scripts/gh-as-liese.sh pr view …`; never put a token on a command line.
 
 Open tasks carry over by themselves: the daily note's query is `scheduled on or before <today>`. So this skill never copies tasks into tomorrow's note.
 
@@ -24,6 +24,21 @@ Pick up the `#agent/evening` notes due on the target day (AGENTS.md **Agent Note
 
 ## 1. Last thoughts (interactive runs only)
 Ask: "Anything to add before I close out the day?" Wait for the answer. Add her words, as she wrote them, as bullets under the `# <Weekday> Notes` heading. Don't rewrite them, except to fill a placeholder she left, such as "(link to Repo)", with the **Linked** target. Skip this step when the caller is `/morning` or the run is headless.
+
+## 1.5 Captures
+
+First run `~/.pi/agent/skills/capture/scripts/capture.sh drain` on the laptop, retaining every capture ID printed on stdout even if the command fails. Report disconnected workspaces and drain failures; do not pretend their queues were checked. Run `~/.pi/agent/skills/capture/scripts/capture.sh status` too: it scans all durable accepted records, including earlier sync passes. Report an unjournaled live run as `pending: running`. For an accepted ID whose run is no longer live and has no journal, report `failed: run never journaled` and offer to relaunch it with `~/.pi/agent/skills/capture/scripts/capture.sh relaunch <id>` from its accepted record. If status cannot check Herdr, report the ID as unknown and do not call it failed. A `merged` journal is accounted for by its `into` ID; do not create another note line. If an older acceptance marker has no surviving brief, report it as needing manual recovery instead of offering an impossible relaunch. In an interactive run, relaunch only when Saje accepts; in a headless run list the recovery command. The command skips IDs already journaled or still running. For printed and journaled IDs, inspect `${CAPTURE_STATE_DIR:-$HOME/.local/state/capture}/journal/<id>.json` and the launch log and report applied, staged, pending, or failed. A `/morning` session-only catch-up skips this step.
+
+Reconcile unfinished journals and missing note lines by running a synchronous locked operation below. Then read `~/Obsidian/Tech-2/Topics/🎣 Captures.md` (or `$CAPTURE_NOTE`), listing every unchecked `[ ]` line from all days, 🚩 first, plus any staged lines already marked `[x]` and `[-]` lines without an undo receipt. Include every staged draft. In an interactive run, ask Saje to confirm each exact staged draft before applying it, including lines already marked `[x]`; a checkbox by itself is never authorization. Ask which ordinary unchecked captures to keep or undo. A headless run lists all staged drafts and leaves them unchanged, even if checked; leave other unchecked captures open too.
+
+Run each reconcile, confirmed staged apply, or undo as a **synchronous** child holding the same capture lock for the whole operation. Use the following command, substituting only a fixed operation string (`reconcile`, `apply <id>`, or `undo <id>`); first validate every ID against `^capture-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$`. Never interpolate capture words or context into the command. Wait for it to exit and inspect its result before proceeding:
+
+```bash
+capture="${CAPTURE_SKILLS_DIR:-$HOME/.pi/agent/skills}/capture"
+"$capture/scripts/capture.sh" locked -- "$capture/scripts/capture.sh" omp -- --tools read,edit,write,grep,bash,eval --no-context-files --no-skills --skill "$capture/SKILL.md" -p 'Run the capture locked operation: reconcile'
+```
+
+For each confirmed apply or requested undo, replace only `reconcile` in the fixed prompt with the operation and validated ID. The **Locked evening operations** section of `${CAPTURE_SKILLS_DIR:-$HOME/.pi/agent/skills}/capture/SKILL.md` owns reconciliation, applying and undoing, including the receipt and the `gh-as-liese.sh` PR update. A kept ordinary capture stays in place and is marked `[x]`. On apply failure leave it visibly staged and report **Needs you**. On incomplete undo leave or restore `[ ] 🚩 undo needs you`. Report every kept, undone, staged, pending and failed capture.
 
 ## 2. AI sessions
 Collect every AI session that was active on the target day (local time, America/New_York):
@@ -67,6 +82,7 @@ In chat, in this order:
 2. How many sessions were logged and how many skipped (with the reason).
 3. The stuck-task decisions.
 4. The agent notes handled, and any left open.
-5. Anything that needs her tomorrow.
+5. Captures kept, undone, or still needing a decision or repair.
+6. Anything that needs her tomorrow.
 
 Never send or post anything.
