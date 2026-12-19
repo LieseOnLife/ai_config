@@ -84,6 +84,14 @@ for file in "${SYNC_FILES[@]}"; do
     fi
 done
 
+# settings.json holds absolute paths recorded on the laptop (npmCommand, npmGuard middlewares).
+# On any other machine (Workspaces: /home/bits) they point nowhere, and every pi npm install fails.
+LAPTOP_HOME="/Users/saje.liese"
+if [[ -z "$DRY_RUN" && "$HOME" != "$LAPTOP_HOME" && -f "$PI_DIR/settings.json" ]]; then
+    echo "Rewriting $LAPTOP_HOME/ paths in settings.json to $HOME/"
+    LAPTOP_HOME="$LAPTOP_HOME" perl -pi -e 's#\Q$ENV{LAPTOP_HOME}\E/#$ENV{HOME}/#g' "$PI_DIR/settings.json"
+fi
+
 for note in ${NOTE_FILES[@]+"${NOTE_FILES[@]}"}; do
     echo "Installing $(basename "$note")"
     rsync -av $DRY_RUN "$note" "$PI_DIR/"
