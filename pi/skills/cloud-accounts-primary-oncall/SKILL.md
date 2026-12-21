@@ -15,7 +15,7 @@ Manages the weekly Cloud Accounts Primary On-call Obsidian note by pulling unass
 - **JIRA (quotas)**: CAPA project, `labels = quota-management`, unassigned, status ≠ Done. CAPA is also the Capacity/Quota team's project backlog; only the `quota-management` label marks quota requests
 - **Slack channel (accounts)**: `cloud-accounts-support` (`C08MPTABY23`) — **only threads where Saje (`U01D2L9K04T`) or the `@cloud-accounts-oncall` group (`S08BU18JQ0J`) was @mentioned, or Saje replied** (not a general channel digest)
 - **Slack channel (quotas)**: `cloud-quota` (`C0A0P6WBZBP`) — the topic names `@cloud-accounts-oncall` as the interrupt handler, so **every request thread** counts, mentioned or not
-- **On-call roles**: one person is the **IH** (interrupt handler, `@cloud-accounts-oncall`): Slack triage, access, PR reviews and quotas during business hours. Another is **Primary**: the 24/7 pager, who doesn't watch Slack and handles account creation. A third member covers **ITAR** (gov). Saje often holds only one of these roles, so tag every item with its role and never put another role's work under her "Needs you". Source: [Escalations, On-Call Rotations and SLOs](https://datadoghq.atlassian.net/wiki/spaces/CLOUDA/pages/4673569611)
+- **On-call roles**: one person is the **IH** (interrupt handler, `@cloud-accounts-oncall`): Slack triage, access, PR reviews and quotas during business hours. Another is **Primary**: the 24/7 pager, who doesn't watch Slack and handles account creation. A third member covers **ITAR** (gov). Saje often holds only one of these roles, so tag every item with its role, and leave items in roles she doesn't hold out of the note and the report: she doesn't need them (Saje, 2026-12-21). Source: [Escalations, On-Call Rotations and SLOs](https://datadoghq.atlassian.net/wiki/spaces/CLOUDA/pages/4673569611)
 
 ---
 
@@ -45,7 +45,7 @@ Look this up on every run, because rotations hand over mid-week:
   ```
   The IH shift is schedule `48b26f55-f8bf-41ef-a153-1c3627f95b92` (`Cloud Accounts - Office Hours Support`). Use it only when the topic says `None`, since it covers one shift, not the week. If a lookup prints nothing (login expired, API error), keep the names already in the frontmatter and say so in the report, instead of blanking the role.
 
-Write the names into the frontmatter (`ih:`, `itar:`, `primary:`, linking `[[👤First Last]]` when that people note exists) and into the three `# Current Tasks` headings (`## 🙋 IH: {name}`, `## 🛂 ITAR: {name}`, `## 🧑‍🚀 Primary: {name}`). Older notes that have a single `tasks` block under `# Current Tasks` get these three blocks instead (copy them from the template).
+Write the names into the frontmatter (`ih:`, `itar:`, `primary:`, linking `[[👤First Last]]` when that people note exists) and into the `# Current Tasks` headings (`## 🙋 IH: {name}`, `## 🛂 ITAR: {name}`, `## 🧑‍🚀 Primary: {name}`). Keep a heading and its `tasks` block only for the roles Saje holds; delete the others, and remove any task lines tagged only with roles she doesn't hold. Older notes that have a single `tasks` block under `# Current Tasks` get her roles' blocks instead (copy them from the template).
 
 ---
 
@@ -194,8 +194,9 @@ Every task line carries a role tag, placed just before the priority emoji. The `
 | `#oncall/itar` | Gov work: `:govcloud:` posts, `Cloud Accounts ITAR Ping` threads, and PRs that touch `organizations/aws/gov*` or gov accounts |
 | `#oncall/ih` | Everything else in both channels: access requests, PR reviews, questions, manual applies, and all CAPA and `cloud-quota` quota requests |
 
-- A thread that spans two roles (e.g. a PR batch with one gov PR) gets both tags. It stays open until every ask in it is resolved; when one role's part finishes, drop that role's tag and add a sub-bullet saying what's left.
-- Primary doesn't watch Slack. When an account lifecycle ask sits only in a Slack thread, the IH has to hand it to Primary. Until someone does, the report lists it under the IH's handoffs.
+- A thread that spans two of Saje's roles (e.g. a PR batch with one gov PR, when she is IH and ITAR) gets both tags. It stays open until every ask in it is resolved; when one role's part finishes, drop that role's tag and add a sub-bullet saying what's left.
+- Skip items whose only roles are ones Saje doesn't hold: don't write them to the note. A thread that spans her role and another gets only her role's tag, and its line covers only her part.
+- Primary doesn't watch Slack. When an account lifecycle ask sits only in a Slack thread, the IH has to hand it to Primary. When Saje is IH and Primary is someone else, that handoff is her task: tag it `#oncall/ih`, with a sub-bullet saying to hand it to Primary, and check it off once it's passed on.
 - If Saje holds several roles, everything in them is hers.
 
 #### PR review scope
@@ -249,7 +250,7 @@ Leave the rest of the daily note as it is. When today's daily note doesn't exist
 
 ## Step 7: Report
 
-Print a brief summary, opening with who holds each role this week. **Needs you** lists only items in Saje's roles; list the other roles' open items separately under the person who holds each role:
+Print a brief summary, opening with who holds each role this week. Cover only items in Saje's roles; leave the other roles' items out:
 - New JIRA tickets added (CLOUDA and CAPA, by provider)
 - New Slack threads added (`cloud-accounts-support` mentions and `cloud-quota` requests)
 - Existing items checked off (`[x]`) or cancelled as moved (`[-]`), with where they went
