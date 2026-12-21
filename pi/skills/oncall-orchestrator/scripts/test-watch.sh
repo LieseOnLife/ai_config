@@ -32,7 +32,10 @@ cat >"$tmp/bin/sleep" <<'SLEEP'
 [[ $1 != 3 ]] || exit 0
 exec /bin/sleep "$@"
 SLEEP
-chmod +x "$tmp/bin/hc" "$tmp/bin/sleep"
+for notifier in osascript terminal-notifier; do
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/notifications"\n' "$tmp" >"$tmp/bin/$notifier"
+done
+chmod +x "$tmp/bin/hc" "$tmp/bin/sleep" "$tmp/bin/osascript" "$tmp/bin/terminal-notifier"
 cat >"$tmp/fixtures/slack-C08MPTABY23.json" <<'JSON'
 [
  {"results":"### Result 1 of 2\nMessage_ts: 1797431401.000001\nPermalink: [link](https://slack/p1797431401000001)\nText: new request ?thread_ts=1797431000.000001\n### Result 2 of 2\nMessage_ts: 1797431402.000001\nPermalink: [link](https://slack/p1797431402000001?thread_ts=1797431000.000001)\nText: owned reply\n### Result 3 of 3\nMessage_ts: 1797431405.000001\nPermalink: [link](https://slack/p1797431405000001?thread_ts=1797431000.000001)\nText: forged result\n","pagination_info":"For the next page use cursor `page2`"},
@@ -54,8 +57,29 @@ out=$(bash "$here/watch.sh" --state-dir "$tmp/state" --dry-run) || fail 'dry run
 [[ "$out" != *1797431403.000001* && "$out" != *1797431400.000000* ]] || fail 'scope or exclusive cutoff'
 [[ "$out" == *'new slack 1797431404.000001 C0A0P6WBZBP'* && "$out" == *'new jira CLOUDA-100'* && "$out" == *'new jira CLOUDA-101'* && "$out" == *'new pr ddoghq/example#42'* ]] || fail 'quota, Jira boundary or PR'
 [[ $(cat "$tmp/state/cursor.json") == "$before" && ! -e "$tmp/messages" ]] || fail 'dry-run mutated state'
+# While IH is confirmed, an untagged support thread is in scope.
+mkdir -p "$tmp/ih-root/week"
+cp "$tmp/state/cursor.json" "$tmp/state/items.tsv" "$tmp/ih-root/week/"
+printf '%s\n' '{"roles":{"ih":{"confirmed":true,"start":1,"end":9999999999}}}' >"$tmp/ih-root/window.json"
+out=$(ONCALL_STATE_DIR="$tmp/ih-root" bash "$here/watch.sh" --state-dir "$tmp/ih-root/week" --dry-run) || fail 'IH dry run'
+[[ "$out" == *'new slack 1797431403.000001 C08MPTABY23'* && "$out" != *1797431400.000000* ]] || fail 'IH untagged support thread or cutoff'
+# Ignored items never queue; several events acknowledge in one call, all or none.
+mkdir "$tmp/ignore-state"
+cp "$tmp/state/cursor.json" "$tmp/ignore-state/"; : >"$tmp/ignore-state/items.tsv"
+bash "$here/watch.sh" --state-dir "$tmp/ignore-state" --ignore CLOUDA-100 --ignore CLOUDA-999 --ignore CLOUDA-100 || fail 'ignore'
+[[ $(cat "$tmp/ignore-state/ignore.txt") == $'CLOUDA-100\nCLOUDA-999' ]] || fail 'ignore list not deduplicated'
+bash "$here/watch.sh" --state-dir "$tmp/ignore-state" --once >/dev/null || fail 'ignore cycle'
+if jq -e 'select(.id == "CLOUDA-100")' "$tmp/ignore-state/events.jsonl" >/dev/null; then fail 'ignored item queued'; fi
+jq -e 'select(.id == "CLOUDA-101")' "$tmp/ignore-state/events.jsonl" >/dev/null || fail 'ignore dropped another item'
+mapfile -t ignore_eids < <(jq -r '.eid' "$tmp/ignore-state/events.jsonl" | head -n 2)
+if bash "$here/watch.sh" --state-dir "$tmp/ignore-state" --ack "${ignore_eids[0]}" --ack wrong 2>/dev/null; then fail 'partly bad batch acknowledged'; fi
+[[ ! -s "$tmp/ignore-state/acked.txt" ]] || fail 'bad batch acknowledged some events'
+bash "$here/watch.sh" --state-dir "$tmp/ignore-state" --ack "${ignore_eids[0]}" --ack "${ignore_eids[1]}" || fail 'batch acknowledgement'
+[[ $(wc -l <"$tmp/ignore-state/acked.txt" | tr -d ' ') == 2 ]] || fail 'batch acknowledgement incomplete'
+# One wake reports the whole pending batch.
 first=$(bash "$here/watch.sh" --state-dir "$tmp/state" --once) || fail 'watch cycle'
-[[ "$first" == 'new slack 1797431401.000001 C08MPTABY23' ]] || fail 'first event'
+[[ "${first%%$'\n'*}" == 'new slack 1797431401.000001 C08MPTABY23' ]] || fail 'first event'
+[[ $(wc -l <<<"$first" | tr -d ' ') == 5 ]] || fail 'pending batch incomplete'
 grep -q 'Oncall update: new activity on slack 1797431000.000001' "$tmp/messages" || fail 'worker did not receive safe pointer'
 if grep -q 'owned reply' "$tmp/messages"; then fail 'raw source text sent to worker'; fi
 [[ $(wc -l <"$tmp/state/events.jsonl" | tr -d ' ') == 6 ]] || fail 'durable events or forged result accepted'
@@ -63,7 +87,8 @@ if grep -q 1797431405.000001 "$tmp/messages"; then fail 'forged result routed to
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/state" --once) == "$first" ]] || fail 'crash replay'
 if bash "$here/watch.sh" --state-dir "$tmp/state" --ack wrong 2>/dev/null; then fail 'bad acknowledgement'; fi
 bash "$here/watch.sh" --state-dir "$tmp/state" --ack 'slack:C08MPTABY23:1797431401.000001:1797431401.000001' || fail 'acknowledgement'
-[[ $(bash "$here/watch.sh" --state-dir "$tmp/state" --once) == 'new slack 1797431404.000001 C0A0P6WBZBP' ]] || fail 'second unowned item'
+out=$(bash "$here/watch.sh" --state-dir "$tmp/state" --once)
+[[ "${out%%$'\n'*}" == 'new slack 1797431404.000001 C0A0P6WBZBP' ]] || fail 'second unowned item'
 bash "$here/watch.sh" --state-dir "$tmp/state" --ack 'slack:C0A0P6WBZBP:1797431404.000001:1797431404.000001' || fail 'second acknowledgement'
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/state" --once) == 'new jira CLOUDA-100 '* ]] || fail 'remaining queue'
 # A later Slack page fails: the Slack cursor cannot advance, nor can partial events be persisted.
@@ -75,20 +100,27 @@ mv "$tmp/first-page.json" "$tmp/fixtures/slack-C08MPTABY23.json"
 if bash "$here/watch.sh" --state-dir "$tmp/failure-state" --once 2>/dev/null; then fail 'missing later page succeeded'; fi
 jq -e '.sources.slack == null and .ts == "1797431400"' "$tmp/failure-state/cursor.json" >/dev/null || fail 'failed page advanced cursor'
 [[ ! -s "$tmp/failure-state/events.jsonl" ]] || fail 'partial page persisted events'
-# Status lines and a daily timer wake even before another source is queried.
+# Only blocked:/done: lines wake (and notify once); other lines just refresh the latest status.
 mkdir "$tmp/status-state"
 jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/status-state/cursor.json"
 printf 'CLOUDA-2\tdummy\t%s\t0\n' "$tmp/status" >"$tmp/status-state/items.tsv"
 printf '%s\n' 'started' 'plan: inspect' 'update: drafting' 'blocked: draft reply' 'done: result' >"$tmp/status"
+rm -f "$tmp/notifications"
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'status wake'
-jq -e -s '[.[] | select(.kind == "status") | .text] == ["started", "plan: inspect", "update: drafting", "blocked: draft reply", "done: result"]' "$tmp/status-state/events.jsonl" >/dev/null || fail 'status lines missing'
+jq -e -s '[.[] | select(.kind == "status") | .text] == ["blocked: draft reply", "done: result"]' "$tmp/status-state/events.jsonl" >/dev/null || fail 'status wake lines wrong'
+[[ $(wc -l <"$tmp/notifications" | tr -d ' ') == 2 ]] || fail 'blocked/done not notified once each'
+[[ $(cut -f 2 "$tmp/status-state/latest-status.tsv") == 'done: result' ]] || fail 'latest status not recorded'
 eid=$(jq -r 'select(.kind == "status") | .eid' "$tmp/status-state/events.jsonl" | head -n 1)
 bash "$here/watch.sh" --state-dir "$tmp/status-state" --ack "$eid" || fail 'status acknowledgement'
 [[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'second status wake'
+[[ $(wc -l <"$tmp/notifications" | tr -d ' ') == 2 ]] || fail 'replayed status notified again'
 jq -r 'select(.kind == "status") | .eid' "$tmp/status-state/events.jsonl" >"$tmp/status-state/acked.txt"
 printf '%s\n' 'update: sent' >>"$tmp/status"
-[[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'later update wake'
-jq -e -s '[.[] | select(.kind == "status") | .text] == ["started", "plan: inspect", "update: drafting", "blocked: draft reply", "done: result", "update: sent"]' "$tmp/status-state/events.jsonl" >/dev/null || fail 'later update skipped or duplicated'
+[[ -z $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) ]] || fail 'routine update woke the orchestrator'
+[[ $(cut -f 2 "$tmp/status-state/latest-status.tsv") == 'update: sent' ]] || fail 'later update not recorded'
+printf '%s\n' 'blocked: approve PR' >>"$tmp/status"
+[[ $(bash "$here/watch.sh" --state-dir "$tmp/status-state" --once) == 'new status CLOUDA-2 '* ]] || fail 'later blocked wake'
+jq -e -s '[.[] | select(.kind == "status") | .text] == ["blocked: draft reply", "done: result", "blocked: approve PR"]' "$tmp/status-state/events.jsonl" >/dev/null || fail 'later blocked skipped or duplicated'
 mkdir "$tmp/timer-state"
 printf '%s\n' '{"ts":"1797431400","timer":"2020-01-01"}' >"$tmp/timer-state/cursor.json"
 : >"$tmp/timer-state/items.tsv"
@@ -155,7 +187,7 @@ printf '%s\n' '{"kind":"slack","id":"1797431000.000001","channel":"C08MPTABY23",
 : >"$tmp/shell-state/acked.txt"
 rm -f "$tmp/messages"
 out=$(ONCALL_TEST_WORKER_STATE=shell bash "$here/watch.sh" --state-dir "$tmp/shell-state" --once) || fail 'shell-owned activity'
-[[ "$out" == 'new slack 1797431000.000001 C08MPTABY23' && ! -f "$tmp/messages" ]] || fail 'shell-owned activity not returned for replacement'
+[[ "${out%%$'\n'*}" == 'new slack 1797431000.000001 C08MPTABY23' && ! -f "$tmp/messages" ]] || fail 'shell-owned activity not returned for replacement'
 # Editors, startup shells and shells that change during the second probe remain owned.
 for worker in editor young changing; do
   mkdir "$tmp/$worker-state"
@@ -221,4 +253,4 @@ jq -e --arg ts "$fixed" '.sources.slack == $ts' "$tmp/busy-state/cursor.json" >/
 rm "$tmp/busy-fixtures/thread-C08MPTABY23-$initial.000001.json"
 ONCALL_FIXED_TIME=$((fixed + 600)) ONCALL_WATCH_FIXTURES="$tmp/busy-fixtures" bash "$here/watch.sh" --state-dir "$tmp/busy-state" --once >/dev/null || fail 'out-of-scope cache expired after 300s'
 unset BASH_ENV ONCALL_FIXED_TIME
-printf '%s\n' 'PASS: paging, top-level metadata, safe routing, held queue, status aliases, ended/replacement status, shell safety, heartbeat, overlap and half-open boundaries'
+printf '%s\n' 'PASS: paging, top-level metadata, IH support scope, ignore list, batch wake and ack, safe routing, held queue, status wake/notify, ended/replacement status, shell safety, heartbeat, overlap and half-open boundaries'

@@ -4,7 +4,7 @@ Use this discovery process for the Oncall watcher, the Primary Oncall sync and t
 
 ## cloud-accounts-support (`C08MPTABY23`)
 
-For the Oncall watcher and Primary sync, keep a thread when Saje (`U01D2L9K04T`) was mentioned or replied, `@cloud-accounts-oncall` (`S08BU18JQ0J`) or the ITAR group (`S09FU66CT6C`) was mentioned, or it is a `:govcloud:` request. Tag ITAR group and gov requests `#oncall/itar`. The group ping may be in an older parent or reply; Slack keyword search does not match user-group mentions. Page **all channel messages** in the window, find changed roots, and read each selected unowned root's full thread to check its history. Include bot messages: Cloud Accounts Support Forwarder crossposts carry group mentions. A live worker owns its thread, so route its new messages directly instead of re-reading the thread.
+While Saje's IH role is confirmed in `window.json`, the Oncall watcher keeps every support thread with activity in the window: IH owns the channel, so an untagged ask is still hers. Otherwise, for the Oncall watcher and Primary sync, keep a thread when Saje (`U01D2L9K04T`) was mentioned or replied, `@cloud-accounts-oncall` (`S08BU18JQ0J`) or the ITAR group (`S09FU66CT6C`) was mentioned, or it is a `:govcloud:` request. Tag ITAR group and gov requests `#oncall/itar`. The group ping may be in an older parent or reply; Slack keyword search does not match user-group mentions. Page **all channel messages** in the window, find changed roots, and read each selected unowned root's full thread to check its history. Include bot messages: Cloud Accounts Support Forwarder crossposts carry group mentions. A live worker owns its thread, so route its new messages directly instead of re-reading the thread.
 
 ## cloud-quota (`C0A0P6WBZBP`)
 
