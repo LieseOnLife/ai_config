@@ -22,13 +22,17 @@ A topic add-on can tighten these rules.
 ## Finding sources
 - Start with the primary layer: official docs, guidelines, standards, review papers.
   Then fill specific claims, then secondary context, then first-person.
+- **Browsers run headless.** Every `browser.open` passes `app: "chromium", headed: false`:
+  omp's managed Chromium, with no window on Saje's screen and never her own Chrome (the
+  relay). Startpage, Google and Reddit all serve it (checked 2026-12-21). When a site
+  answers with a consent page, CAPTCHA or block page, skip that site for the query and
+  say so in the report.
 - **Search more than one engine.** Each engine surfaces different sources, so for every
   research area run the built-in `web_search` *and* Startpage *and* Google, then merge
   and dedupe. Startpage serves Google-sourced results and tolerates automated browsers
   (DuckDuckGo, Brave, and Mojeek block them with CAPTCHAs); it honors `site:`, so use it
   for Reddit and site-scoped queries. Google tends to surface organizations, patient
-  groups, and PDFs, but CAPTCHAs it more often. Both need a **visible** managed browser
-  (never the relay):
+  groups, and PDFs, but CAPTCHAs it more often.
   ```js
   const ENGINES = {
     startpage: [q => "https://www.startpage.com/do/search?q=" + encodeURIComponent(q), "a.result-title"],
@@ -36,8 +40,8 @@ A topic add-on can tighten these rules.
   };
   async function search(engine, q, n = 8) {
     const [url, sel] = ENGINES[engine];
-    const tab = await browser.open({ name: "search-" + engine, url: url(q), headed: true,
-      app: { tern: false, relay: false }, timeout: 60 });
+    const tab = await browser.open({ name: "search-" + engine, url: url(q), app: "chromium",
+      headed: false, timeout: 60 });
     let hits = [];
     try {
       await tab.waitForSelector(sel, { timeout: 15000 });
@@ -57,7 +61,6 @@ A topic add-on can tighten these rules.
     return hits;
   }
   ```
-  If an engine shows a consent page or CAPTCHA, skip it for that query and say so.
   For papers, resolve DOI/PMID/PMCID through the PubMed, Europe PMC, and Crossref APIs
   and prefer the PMC or publisher open-access full text.
 - **Web pages: fetch with Defuddle**, the extraction engine behind Obsidian Web Clipper
@@ -79,12 +82,12 @@ A topic add-on can tighten these rules.
   translation paragraphs and cite those; the footnote says "translated from <language>".
   The reviewer checks each cited translation against the original paragraph above it.
 - **Reddit:** find threads with `web_search` (`site:reddit.com <topic> <angle>`).
-  Reddit blocks `curl`, `read`, `.json` endpoints, and headless browsers; open the
-  thread in a **visible** managed browser and read the DOM (eval, JavaScript):
+  Reddit blocks `curl`, `read` and `.json` endpoints; open the thread in the headless
+  browser and read the DOM (eval, JavaScript):
   ```js
   const url = THREAD_URL.replace(/^https?:\/\/(old|np)\.reddit\.com/, "https://www.reddit.com");
-  const tab = await browser.open({ name: "reddit", url, headed: true,
-    app: { tern: false, relay: false }, timeout: 60 });
+  const tab = await browser.open({ name: "reddit", url, app: "chromium", headed: false,
+    timeout: 60 });
   let thread;
   try {
     await tab.waitForSelector("shreddit-post", { timeout: 20000 });
@@ -100,8 +103,7 @@ A topic add-on can tighten these rules.
     });
   } finally { await tab.close().catch(() => {}); }
   ```
-  Never use the relay (Saje's own logged-in Chrome) for this. Prefer detailed posts
-  about a specific experience over one-liners.
+  Prefer detailed posts about a specific experience over one-liners.
 - Other forums and blogs: `read <url>`.
 
 ## Saving a source note
