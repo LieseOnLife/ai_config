@@ -188,14 +188,15 @@ printf '%s\n' '{"kind":"slack","id":"1797431000.000001","channel":"C08MPTABY23",
 rm -f "$tmp/messages"
 out=$(ONCALL_TEST_WORKER_STATE=shell bash "$here/watch.sh" --state-dir "$tmp/shell-state" --once) || fail 'shell-owned activity'
 [[ "${out%%$'\n'*}" == 'new slack 1797431000.000001 C08MPTABY23' && ! -f "$tmp/messages" ]] || fail 'shell-owned activity not returned for replacement'
-# Editors, startup shells and shells that change during the second probe remain owned.
+# Editors, startup shells and shells that change during the second probe (e.g. remote-task's
+# bash wrapper around omp) remain owned, live workers: no ended or unreachable event.
 for worker in editor young changing; do
   mkdir "$tmp/$worker-state"
   jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/$worker-state/cursor.json"
   printf 'CLOUDA-11\tdummy\t%s\t0\n' "$tmp/absent" >"$tmp/$worker-state/items.tsv"
   printf '%s\n' '{"kind":"timer","id":"ready","eid":"ready"}' >"$tmp/$worker-state/events.jsonl"
   ONCALL_TEST_GETS="$tmp/$worker-gets" ONCALL_TEST_WORKER_STATE="$worker" bash "$here/watch.sh" --state-dir "$tmp/$worker-state" --once >/dev/null || fail "$worker worker"
-  jq -e 'select(.kind == "worker" and .state == "unreachable")' "$tmp/$worker-state/events.jsonl" >/dev/null || fail "$worker incorrectly marked ended"
+  ! jq -e 'select(.kind == "worker")' "$tmp/$worker-state/events.jsonl" >/dev/null || fail "$worker not treated as a live worker"
 done
 [[ $(wc -l <"$tmp/changing-gets" | tr -d ' ') == 2 ]] || fail 'changing worker was not sampled twice'
 # Ended workers' final lines are read once across aliases; a replacement starts at offset zero.

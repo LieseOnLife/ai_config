@@ -204,7 +204,8 @@ worker_state_uncached() {
   if info=$(hc get "$target" --json </dev/null 2>/dev/null); then
     if jq -e '.state == "live" and .foreground.name == "omp"' <<<"$info" >/dev/null; then echo live; return; fi
     terminal_status=$(terminal_state "$target" "$info")
-    case "$terminal_status" in shell|ended) echo ended;; *) echo unreachable;; esac
+    # remote-task.sh runs omp under a bash wrapper, which reads as occupied: still a live worker.
+    case "$terminal_status" in shell|ended) echo ended;; occupied) echo live;; *) echo unreachable;; esac
     return
   fi
   if [[ "$target" == */* ]] && ! hc exec --on "${target%%/*}" --timeout 30 true </dev/null >/dev/null 2>&1; then echo unreachable; return; fi
