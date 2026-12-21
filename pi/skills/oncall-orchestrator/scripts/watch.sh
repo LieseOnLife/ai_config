@@ -89,7 +89,7 @@ search_channel() {
     else
       local args=(--filters "in:<#$channel> after:$day" --natural-language-query '' --sort timestamp --include-bots --no-include-context --limit 20)
       [[ -z "$token" ]] || args+=(--cursor "$token")
-      response=$(mcp__slack_search_public_and_private "${args[@]}") || return 1
+      response=$(mcp-slack search_public_and_private "${args[@]}") || return 1
     fi
     jq -e '.results | type == "string"' <<<"$response" >/dev/null || return 1
     parse_search "$channel" "$from" "$until" <<<"$response" >>"$tmp/slack" || return 1
@@ -110,7 +110,7 @@ thread_read() {
     else
       local args=("$channel" "$root" --limit 1000)
       [[ -z "$token" ]] || args+=(--cursor "$token")
-      response=$(mcp__slack_read_thread "${args[@]}") || return 2
+      response=$(mcp-slack read_thread "${args[@]}") || return 2
     fi
     jq -e '.messages | type == "string"' <<<"$response" >/dev/null || return 2
     token=$(next_page "$response")
@@ -133,7 +133,7 @@ fetch_jira() {
     else
       local args=(datadoghq.atlassian.net "$jql" --maxResults 100 --fields summary --fields updated)
       [[ -z "$token" ]] || args+=(--nextPageToken "$token")
-      response=$(mcp__atlassian_searchjiraissuesusingjql "${args[@]}") || return 1
+      response=$(mcp-atlassian searchjiraissuesusingjql "${args[@]}") || return 1
     fi
     jq -e '.data.issues | type == "array"' <<<"$response" >/dev/null || return 1
     jq -c '.data.issues[] | {kind:"jira",id:.key,updated:.fields.updated,text:.fields.summary}' <<<"$response" >>"$tmp/other"

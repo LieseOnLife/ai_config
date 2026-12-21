@@ -11,7 +11,7 @@ start=${ONCALL_START:-$here/start.sh}
 mkdir -p "$state" "$supervisor" || exit 1
 role_log() { printf '%s %s\n' "$(date '+%F %T')" "$1" >>"$state/role-watch.log"; }
 # The Slack MCP commands exist only in an omp session's own bash, not in a named background service.
-if [[ -z ${ONCALL_ROLE_FIXTURE:-} ]] && ! type mcp__slack_search_channels >/dev/null 2>&1; then
+if [[ -z ${ONCALL_ROLE_FIXTURE:-} ]] && ! type mcp-slack >/dev/null 2>&1; then
   role_log 'Slack MCP commands unavailable here: start role-watch as a plain bash job (timeout 0), not a named service'
   echo 'role-watch: Slack MCP commands unavailable; start it as a plain bash job with timeout 0, not a named service' >&2
   exit 3
@@ -21,7 +21,7 @@ update_topic() {
   if [[ -n ${ONCALL_ROLE_FIXTURE:-} ]]; then
     response=$(cat "$ONCALL_ROLE_FIXTURE" 2>/dev/null) || return 1
   else
-    response=$(mcp__slack_search_channels --keywords cloud-accounts-support --natural-language-query '' --limit 20 2>/dev/null) || return 1
+    response=$(mcp-slack search_channels --keywords cloud-accounts-support --natural-language-query '' --limit 20 2>/dev/null) || return 1
   fi
   # Extract only the fixed channel's Topic line; never log, execute or forward it.
   topic=$(jq -er '.results | split("### Result ") | map(select(test("(?m)^Name: #cloud-accounts-support$") and test("(?m)^Permalink: \\[link\\]\\(https://[^/]+/archives/C08MPTABY23\\)$"))) | if length == 1 then .[0] | split("\n") | map(select(startswith("Topic: "))) | if length == 1 then .[0] else error("missing or ambiguous topic") end else error("missing or ambiguous channel") end' <<<"$response" 2>/dev/null) || return 1
