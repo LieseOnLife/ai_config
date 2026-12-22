@@ -302,7 +302,7 @@ pending=$(jq -r 'select(.kind == "reply") | .eid' "$tmp/note-state/events.jsonl"
 [[ $pending == $(replies | tail -1 | jq -r .eid) && $(replies | tail -1 | jq -r .text) == 'no, wait' ]] || fail 'withdrawn answer still pending'
 jq -r '.eid' "$tmp/note-state/events.jsonl" >"$tmp/note-state/acked.txt"
 # CRLF lines, an untagged item, and an answer starting with # keep each answer under its own item.
-printf '%s\r\n' '# Note' '## Needs you' '- [!] Approve #1? Rec: approve ⏫ ^ny-1' '#132 is the right PR' '- [!] untagged item' '	- answer to untagged' '- [!] Decide #2 ^ny-2' '  ## Links' '- [!] Ops review ^ny-3' 'not in the section' >"$note"
+printf '%s\r\n' '# Note' '## Needs you' '- [!] Approve #1? Rec: approve ⏫ ^ny-1' '#132 is the right PR' '	-' '- [ ]' '	-   🤖 noted' '- [!] untagged item' '	- answer to untagged' '- [!] Decide #2 ^ny-2' '>[!success]- Done' '> - [x] old item' '  ## Links' '- [!] Ops review ^ny-3' 'not in the section' >"$note"
 touch -t 202601010000 "$note"
 note_run >/dev/null || fail 'structure scan'
 [[ $(replies | wc -l | tr -d ' ') == 6 && $(replies | tail -1 | jq -r '.id + "|" + .text') == 'ny-1|#132 is the right PR' ]] || { replies >&2; fail 'CRLF, untagged item or # answer misread'; }

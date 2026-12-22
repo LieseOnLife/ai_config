@@ -59,6 +59,7 @@ here=$(dirname "${BASH_SOURCE[0]}")
 if (( ! dry )); then touch "$events" "$acked" "$ignored" || exit 1; fi
 if [[ -n "$note" ]]; then
   [[ -f "$note" ]] || { echo "missing note: $note" >&2; exit 2; }
+  note=$(cd "$(dirname "$note")" && printf '%s/%s' "$PWD" "$(basename "$note")") || exit 1
   (( dry )) || printf '%s\n' "$note" >"$state/note-path" || exit 1
 elif [[ -f "$state/note-path" ]]; then note=$(cat "$state/note-path")
 fi
@@ -278,7 +279,7 @@ status_scan() {
   done <"$items"
 }
 
-note_stamp() { stat -c '%Y %s %i' "$note" 2>/dev/null || stat -f '%m %z %i' "$note"; }
+note_stamp() { stat -L -c '%Y %s %i' -- "$note" 2>/dev/null || stat -L -f '%m %z %i' -- "$note"; }
 note_scan() {
   [[ -n "$note" ]] || return 0
   local before after parsed key mark item reply print changed prior rev event store=$state/note-replies.json doc='{}' next='{}' current='{}'
@@ -291,10 +292,12 @@ note_scan() {
   # Wait until the note has been still for two minutes, so a half-typed answer is not acted on.
   (( $(date +%s) - ${before%% *} >= 120 )) || return 0
   parsed=$(awk '
-    function flush() { if (key != "") { gsub(/\t/, " ", item); gsub(/\t/, " ", reply); printf "%s\t%s\t%s\t%s\n", key, mark, item, reply }; key = "" }
+    function flush() { if (key != "") { gsub(/\037/, " ", item); gsub(/\037/, " ", reply); printf "%s\037%s\037%s\037%s\n", key, mark, item, reply }; key = "" }
     { sub(/\r$/, "") }
     /^ ? ? ?#+([ \t]|$)/ { flush(); section = ($0 ~ /^## Needs you[ \t]*$/); next }
     !section { next }
+    # A callout (the Done and Decisions blocks) or a rule also ends the section.
+    /^>[ \t]*\[!/ || /^---+[ \t]*$/ { flush(); section = 0; next }
     # Every top-level task ends the item above it; only tagged ones collect an answer.
     /^- \[.\] / {
       flush()
@@ -303,18 +306,19 @@ note_scan() {
       item = substr($0, 7); sub(/[ \t]*\^ny-[A-Za-z0-9-]+[ \t]*$/, "", item); reply = ""; next
     }
     key != "" {
-      line = $0; sub(/^[ \t]+/, "", line); sub(/^[-*+] /, "", line); sub(/^\[.\] /, "", line); sub(/[ \t]+$/, "", line)
+      line = $0; sub(/^[ \t]+/, "", line); sub(/^[-*+]([ \t]+|$)/, "", line); sub(/^\[.\]([ \t]+|$)/, "", line); sub(/[ \t]+$/, "", line)
       if (line != "" && index(line, "🤖") != 1) reply = reply (reply == "" ? "" : " / ") line
     }
     END { flush() }' "$note") || return 1
   after=$(note_stamp) || return 1
   # Obsidian saved while the note was being read: try again next cycle.
   [[ "$after" == "$before" ]] || return 0
-  [[ ! -f "$store" ]] || doc=$(cat "$store")
-  while IFS=$'\t' read -r key mark item reply; do
+  [[ ! -f "$store" ]] || doc=$(jq -ce 'type == "object"' "$store" >/dev/null && cat "$store") || return 1
+  # A unit separator, not a tab, so an empty field does not shift the others.
+  while IFS=$'\x1f' read -r key mark item reply; do
     [[ -n "$key" ]] || continue
     print="$mark"$'\x1f'"$reply" changed=1
-    prior=$(jq -c --arg k "$key" '.[$k] // empty | if type == "string" then {p: ., r: 0} else . end' <<<"$doc")
+    prior=$(jq -c --arg k "$key" '.[$k] // empty | if type == "string" then {p: ., r: 0} else . end' <<<"$doc") || return 1
     if [[ -z "$prior" ]]; then
       rev=0
       # A new open item gets one desktop alert, so Saje needn't watch the note for it.
@@ -325,13 +329,13 @@ note_scan() {
       rev=$(jq -r '.r' <<<"$prior")
       if [[ $(jq -r '.p' <<<"$prior") == "$print" ]]; then changed=0; else rev=$((rev + 1)); fi
     fi
-    next=$(jq -c --arg k "$key" --arg p "$print" --argjson r "$rev" '.[$k] = {p: $p, r: $r}' <<<"$next")
+    next=$(jq -c --arg k "$key" --arg p "$print" --argjson r "$rev" '.[$k] = {p: $p, r: $r}' <<<"$next") || return 1
     # An unanswered open item is what the orchestrator writes; only Saje's answers and ticks wake it.
     [[ "$mark" != '!' || -n "$reply" ]] || continue
     # Each change of an item gets a new revision, so an answer changed back to an earlier one still wakes.
     event=$(jq -nc --arg k "$key" --arg m "$mark" --arg i "$item" --arg r "$reply" --argjson n "$rev" \
-      '{kind:"reply",id:$k,mark:$m,item:$i,text:$r,eid:("reply:"+$k+":"+($n|tostring))}')
-    current=$(jq -c --arg k "$key" --argjson e "$event" '.[$k] = $e.eid' <<<"$current")
+      '{kind:"reply",id:$k,mark:$m,item:$i,text:$r,eid:("reply:"+$k+":"+($n|tostring))}') || return 1
+    current=$(jq -c --arg k "$key" --argjson e "$event" '.[$k] = $e.eid' <<<"$current") || return 1
     (( changed )) || continue
     append_event "$event" || return 1
   done <<<"$parsed"
