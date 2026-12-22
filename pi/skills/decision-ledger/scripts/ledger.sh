@@ -357,7 +357,7 @@ case "$cmd" in
     out=$(answered "$LEDGER" "$WHO" "$(seen_file "$LEDGER" "$WHO")")
     [[ -n "$out" ]] || exit 0
     if ! settled "$c" "$quiet" || [[ "$(changed "$LEDGER")" != "$c" ]]; then
-      echo "ledger.sh: the note changed in the last $quiet s, so Saje may still be typing. Run wait, or answers again later." >&2
+      echo "ledger.sh: the note has not been quiet for $quiet s yet, so Saje may still be typing. Run wait, or answers again later." >&2
       exit 3
     fi
     printf '%s\n' "$out"
