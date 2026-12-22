@@ -79,8 +79,9 @@ resolve() {
     PROJECT=$(basename "$note" .md)
     dir=$(dirname "$note")
     [[ "$dir" == "$VAULT/Datadog/Projects" ]] && dir=$DETAILS
-    # Drop the leading emoji and spaces: "📽️ CAVM AWS Org Account Transfer" → "CAVM AWS Org Account Transfer".
-    TITLE=$(printf '%s' "$PROJECT" | perl -CS -pe 's/^[^\p{L}\p{N}]+//')
+    # Drop the leading emoji, spaces and quotes: "📽️ CAVM AWS Org Account Transfer" → "CAVM AWS Org Account Transfer".
+    # Then clean the rest the way --name does: '🎞️ "Testing" Account Type' → 'Testing Account Type'.
+    TITLE=$(printf '%s' "$PROJECT" | perl -CS -pe 's/^[^\p{L}\p{N}]+//; s/"//g; s/\s*:\s*/ - /g; s{[*\\\/<>|?#^\[\]]}{-}g; s/\s+/ /g; s/^\s+|\s+$//g')
   fi
   LEDGER="$dir/🌳 $TITLE - Decision Ledger.md"
 }
