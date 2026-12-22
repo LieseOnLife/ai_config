@@ -130,6 +130,15 @@ while read -r name; do
     --backup --backup-dir="$remote_home/.local/state/vault-ws-sync/backups/$stamp" \
     "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >"$STATE/push.out"
   push_rc=$?
+  # macOS's rsync compares times to the second, so it can miss a save made right after the last copy.
+  # Agents act on answers in the decision ledgers, so those are compared by content.
+  if (( push_rc == 0 )); then
+    rsync -a -c --update --prune-empty-dirs --itemize-changes -e "$ssh_cmd" --exclude='.obsidian/' --exclude='.trash/' \
+      --include='*/' --include='* - Decision Ledger.md' --exclude='*' \
+      --backup --backup-dir="$remote_home/.local/state/vault-ws-sync/backups/$stamp" \
+      "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >>"$STATE/push.out"
+    push_rc=$?
+  fi
   if [[ -f "$VAULT/Topics/🎣 Captures.md" ]]; then
     # Unlike ordinary notes, a newer workspace copy must not override this one.
     rsync -a -c --itemize-changes -e "$ssh_cmd" --include='/Topics/' \

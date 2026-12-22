@@ -212,18 +212,20 @@ answered() {
     while (<$f>) {
       if (/^## /) { $in = /^## 🧭 Decisions/; next }
       next unless $in;
-      if (/^- \[(.)\] /) { push @items, { box => $1, line => $_, kids => [] }; next }
+      if (/^- \[(.)\] /) { push @items, { box => $1, line => $_, kids => [], text => 0 }; next }
       next unless @items && /^\s+(\S[^\r\n]*)/;
-      # List markers, a checkbox or a divider with no text are an answer still to be typed.
-      next if $1 =~ /^(?:(?:[-*+]|\d+[.)])\s+)*(?:[-*+\s]*|\[.\]\s*)$/;
+      my $said = $1;
       push @{ $items[-1]{kids} }, $_;
+      # Only list markers, a checkbox or a divider (---): an answer still to be typed.
+      next if $said =~ /^(?:(?:[-*+]|\d+[.)])(?:\s+|$))*(?:\[.\]\s*|([-*_])(?:\s*\g1){2,}\s*)?$/;
+      $items[-1]{text} = 1;
     }
     for my $it (@items) {
       next unless $it->{box} =~ /^[wc]$/;
       my ($id) = $it->{line} =~ /\[\[#\^(d\d+)\|›\]\]\s*$/ or next;
       next if $seen{$id};
       next if length $ENV{WHO} && $it->{line} !~ /^- \[.\] \Q$ENV{WHO}\E: /;
-      next if $it->{box} eq "c" && !@{ $it->{kids} };
+      next if $it->{box} eq "c" && !$it->{text};
       next if grep { /🤔/ } $it->{line}, @{ $it->{kids} };
       print "$id $it->{line}", @{ $it->{kids} };
     }'
