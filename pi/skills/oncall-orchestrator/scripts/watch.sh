@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Source in a subshell of an omp bash job, where the MCP builtins are available.
-# Usage: (source watch.sh --state-dir DIR [--dry-run] [--once] [--interval SECONDS])
+# Usage: (source watch.sh --state-dir DIR [--note FILE] [--dry-run] [--once] [--interval SECONDS])
 #        (source watch.sh --state-dir DIR --ack EID [--ack EID ...])
 #        (source watch.sh --state-dir DIR --ignore ITEM-ID)
 # The exit prints every pending event, one "new <kind> <id> ..." line each, so one wake handles a batch.
@@ -10,6 +10,10 @@
 # cursor.json: {"ts":"<initial Unix seconds>","sources":{...},"timer":"YYYY-MM-DD"}.
 # events.jsonl is append-only; acked.txt contains event IDs, one per line.
 # items.tsv: item ID, terminal address, status-file path, last-seen Unix timestamp (tab-separated).
+# note-path: the IH note, saved by --note for later runs. Its "## Needs you" section holds
+# "- [!] ... ^ny-<key>" items; any other line below an item, up to the next heading, is Saje's
+# answer unless it starts with 🤖 (the orchestrator's own). note-replies.json keeps each item's
+# last seen checkbox and answer; a change wakes the orchestrator with a "reply" event.
 # Fixtures: ONCALL_WATCH_FIXTURES=DIR, with slack-C08MPTABY23.json,
 # slack-C0A0P6WBZBP.json, thread-<channel>-<root>.json, jira.json and prs.json.
 # Slack fixtures contain the same results/messages and pagination_info fields as the MCP tools;
@@ -19,10 +23,11 @@ set -uo pipefail
 # shellcheck source-path=SCRIPTDIR source=terminal-state.sh
 source "$(dirname "${BASH_SOURCE[0]}")/terminal-state.sh"
 
-state='' dry=0 once=0 interval=180 ack_ids=() ignore_ids=()
+state='' note='' dry=0 once=0 interval=180 ack_ids=() ignore_ids=()
 while (($#)); do
   case "$1" in
     --state-dir) state=${2:?}; shift 2;;
+    --note) note=${2:?}; shift 2;;
     --dry-run) dry=1; once=1; shift;;
     --once) once=1; shift;;
     --interval) interval=${2:?}; shift 2;;
@@ -32,7 +37,7 @@ while (($#)); do
   esac
 done
 [[ -n "$state" && -r "$state/cursor.json" && "$interval" =~ ^[0-9]+$ ]] || {
-  echo 'usage: watch.sh --state-dir DIR [--dry-run] [--once] [--interval SECONDS] | --ack EID... | --ignore ITEM-ID...' >&2; exit 2;
+  echo 'usage: watch.sh --state-dir DIR [--note FILE] [--dry-run] [--once] [--interval SECONDS] | --ack EID... | --ignore ITEM-ID...' >&2; exit 2;
 }
 cursor=$state/cursor.json
 items=$state/items.tsv
@@ -52,6 +57,11 @@ ignored=$state/ignore.txt
 latest=$state/latest-status.tsv
 here=$(dirname "${BASH_SOURCE[0]}")
 if (( ! dry )); then touch "$events" "$acked" "$ignored" || exit 1; fi
+if [[ -n "$note" ]]; then
+  [[ -f "$note" ]] || { echo "missing note: $note" >&2; exit 2; }
+  (( dry )) || printf '%s\n' "$note" >"$state/note-path" || exit 1
+elif [[ -f "$state/note-path" ]]; then note=$(cat "$state/note-path")
+fi
 if (( ${#ignore_ids[@]} )); then
   (( dry == 0 )) || { echo '--ignore cannot be combined with --dry-run' >&2; exit 2; }
   for ignore_id in "${ignore_ids[@]}"; do
@@ -268,6 +278,39 @@ status_scan() {
   done <"$items"
 }
 
+note_scan() {
+  [[ -n "$note" ]] || return 0
+  [[ -f "$note" ]] || { echo "missing note: $note" >&2; return 1; }
+  local mtime key mark item reply print stored event store=$state/note-replies.json doc='{}' next='{}'
+  mtime=$(stat -c %Y "$note" 2>/dev/null || stat -f %m "$note") || return 1
+  # Wait until the note has been still for two minutes, so a half-typed answer is not acted on.
+  (( $(date +%s) - mtime >= 120 )) || return 0
+  [[ ! -f "$store" ]] || doc=$(cat "$store")
+  while IFS=$'\t' read -r key mark item reply; do
+    print="$mark"$'\x1f'"$reply"
+    next=$(jq -c --arg k "$key" --arg v "$print" '.[$k] = $v' <<<"$next")
+    stored=$(jq -r --arg k "$key" '.[$k] // ""' <<<"$doc")
+    # An unanswered open item is what the orchestrator writes; only Saje's changes wake it.
+    [[ "$print" != "$stored" && ( "$mark" != '!' || -n "$reply" ) ]] || continue
+    event=$(jq -nc --arg k "$key" --arg m "$mark" --arg i "$item" --arg r "$reply" --arg h "$(printf '%s' "$print" | cksum | cut -d' ' -f1)" \
+      '{kind:"reply",id:$k,mark:$m,item:$i,text:$r,eid:("reply:"+$k+":"+$h)}')
+    append_event "$event" || return 1
+  done < <(awk '
+    function flush() { if (key != "") { gsub(/\t/, " ", item); gsub(/\t/, " ", reply); printf "%s\t%s\t%s\t%s\n", key, mark, item, reply }; key = "" }
+    /^#/ { flush(); section = ($0 ~ /^## Needs you[ \t]*$/); next }
+    !section { next }
+    /^- \[.\] .*\^ny-[A-Za-z0-9-]+[ \t]*$/ {
+      flush(); mark = substr($0, 4, 1); key = $0; sub(/.*\^/, "", key); sub(/[ \t]+$/, "", key)
+      item = substr($0, 7); sub(/[ \t]*\^ny-[A-Za-z0-9-]+[ \t]*$/, "", item); reply = ""; next
+    }
+    key != "" {
+      line = $0; sub(/^[ \t]+/, "", line); sub(/^[-*+] /, "", line); sub(/^\[.\] /, "", line); sub(/[ \t]+$/, "", line)
+      if (line != "" && index(line, "🤖") != 1) reply = reply (reply == "" ? "" : " / ") line
+    }
+    END { flush() }' "$note")
+  (( dry )) && return 0
+  printf '%s\n' "$next" >"$state/.replies.$$.tmp" && mv "$state/.replies.$$.tmp" "$store"
+}
 # Print every pending event the orchestrator can act on now (held activity stays queued).
 pending_events() {
   local event id kind row target status seen
@@ -351,6 +394,7 @@ while :; do
     fi
   fi
   if (( ! dry )); then
+    note_scan || exit 1
     status_scan || exit 1
     touch "$state/heartbeat" || exit 1
     deliver_pending; result=$?

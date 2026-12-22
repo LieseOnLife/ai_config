@@ -254,4 +254,37 @@ jq -e --arg ts "$fixed" '.sources.slack == $ts' "$tmp/busy-state/cursor.json" >/
 rm "$tmp/busy-fixtures/thread-C08MPTABY23-$initial.000001.json"
 ONCALL_FIXED_TIME=$((fixed + 600)) ONCALL_WATCH_FIXTURES="$tmp/busy-fixtures" bash "$here/watch.sh" --state-dir "$tmp/busy-state" --once >/dev/null || fail 'out-of-scope cache expired after 300s'
 unset BASH_ENV ONCALL_FIXED_TIME
-printf '%s\n' 'PASS: paging, top-level metadata, IH support scope, ignore list, batch wake and ack, safe routing, held queue, status wake/notify, ended/replacement status, shell safety, heartbeat, overlap and half-open boundaries'
+# Saje answers Needs-you items in the note; only her lines and checkbox changes wake the orchestrator.
+mkdir "$tmp/note-state" "$tmp/note-fixtures"
+jq -nc --arg ts "$(date +%s)" --arg day "$(date +%Y-%m-%d)" '{ts:$ts,timer:$day}' >"$tmp/note-state/cursor.json"
+: >"$tmp/note-state/items.tsv"
+printf '%s\n' '{"results":"","pagination_info":"No more results"}' >"$tmp/note-fixtures/slack-C08MPTABY23.json"
+cp "$tmp/note-fixtures/slack-C08MPTABY23.json" "$tmp/note-fixtures/slack-C0A0P6WBZBP.json"
+printf '%s\n' '{"data":{"issues":[],"isLast":true}}' >"$tmp/note-fixtures/jira.json"
+printf '%s\n' '[]' >"$tmp/note-fixtures/prs.json"
+note=$tmp/note.md
+write_note() { printf '%s\n' '# Note' '## Needs you' "- [$1] Approve #1? Rec: approve ⏫ ^ny-1" "$2" '- [!] Decide #2 ^ny-2' '## Links' '- [!] Ops review ^ny-3' '	- not in the section' >"$note"; touch -t 202601010000 "$note"; }
+note_run() { ONCALL_WATCH_FIXTURES="$tmp/note-fixtures" bash "$here/watch.sh" --state-dir "$tmp/note-state" "$@" --once; }
+replies() { jq -c 'select(.kind == "reply")' "$tmp/note-state/events.jsonl"; }
+write_note '!' ''
+note_run --note "$note" >/dev/null || fail 'note scan'
+[[ -z $(replies) ]] || fail 'unanswered items woke the orchestrator'
+write_note '!' '	- [ ] yes, approve it'
+note_run >/dev/null || fail 'saved note path'
+[[ $(replies | jq -r '.id + "|" + .mark + "|" + .text + "|" + .item') == 'ny-1|!|yes, approve it|Approve #1? Rec: approve ⏫' ]] || fail 'answer not read'
+jq -r '.eid' "$tmp/note-state/events.jsonl" >"$tmp/note-state/acked.txt"
+write_note '!' "$(printf '\t- [ ] yes, approve it\n\t- 🤖 approved draft is ready')"
+note_run >/dev/null || fail 'note rescan'
+[[ $(replies | wc -l | tr -d ' ') == 1 ]] || fail 'orchestrator line woke it'
+write_note '!' "$(printf '\t- [ ] yes, approve it\n\t- 🤖 approved draft is ready\n\tactually wait')"
+touch "$note"
+note_run >/dev/null || fail 'recent note scan'
+[[ $(replies | wc -l | tr -d ' ') == 1 ]] || fail 'half-typed answer read'
+touch -t 202601010000 "$note"
+note_run >/dev/null || fail 'follow-up scan'
+[[ $(replies | tail -1 | jq -r .text) == 'yes, approve it / actually wait' ]] || fail 'follow-up answer'
+jq -r '.eid' "$tmp/note-state/events.jsonl" >"$tmp/note-state/acked.txt"
+write_note 'x' "$(printf '\t- [ ] yes, approve it\n\t- 🤖 approved draft is ready\n\tactually wait')"
+note_run >/dev/null || fail 'checkbox scan'
+[[ $(replies | tail -1 | jq -r '.mark + .id') == 'xny-1' && $(replies | wc -l | tr -d ' ') == 3 ]] || fail 'checked box'
+printf '%s\n' 'PASS: paging, top-level metadata, IH support scope, ignore list, batch wake and ack, safe routing, held queue, status wake/notify, ended/replacement status, shell safety, heartbeat, overlap and half-open boundaries, note answers'
