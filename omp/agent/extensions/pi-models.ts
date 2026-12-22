@@ -15,7 +15,20 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
  */
 const PI_MODELS_PATH = join(homedir(), ".pi", "agent", "models.json");
 
-type ProviderConfig = Parameters<ExtensionAPI["registerProvider"]>[1];
+type PiModel = {
+	id: string;
+	api?: string;
+	reasoning?: boolean;
+	thinking?: unknown;
+	thinkingLevelMap?: Record<string, string | null>;
+	[key: string]: unknown;
+};
+
+type ProviderConfig = Parameters<ExtensionAPI["registerProvider"]>[1] & {
+	api?: string;
+	baseUrl?: string;
+	models?: PiModel[];
+};
 
 interface PiModelsFile {
 	providers?: Record<string, ProviderConfig>;
@@ -43,6 +56,49 @@ function extractAnthropicBetas(headers?: Record<string, string>): {
 	return { betas, headers: found ? rest : headers };
 }
 
+// pi semantics: low/medium/high are on unless mapped to null; minimal/xhigh only when mapped.
+const DEFAULT_ON: Record<string, true> = { low: true, medium: true, high: true };
+const GOOGLE_EFFORTS = ["minimal", "low", "medium", "high", "xhigh"];
+
+/** Gemini 3+ rejects thinkingBudget; omp sends thinkingLevel only for `google-level` models. */
+function googleLevelThinking(model: PiModel) {
+	if (!model.reasoning || model.thinking) return model.thinking;
+	const map = model.thinkingLevelMap ?? {};
+	const efforts = GOOGLE_EFFORTS.filter(level => (level in map ? map[level] !== null : DEFAULT_ON[level] === true));
+	return { mode: "google-level", efforts };
+}
+
+/**
+ * omp's `google-vertex` transport ignores `baseUrl` and always calls
+ * aiplatform.googleapis.com, so gateway-hosted Vertex models 404. omp's
+ * `google-generative-ai` transport sends the same request body to
+ * `${baseUrl}/models/${id}:streamGenerateContent`, so split each
+ * `<prefix>/models/<name>` id into a baseUrl suffix and a bare model id.
+ */
+function adaptVertexGateway(config: ProviderConfig): ProviderConfig {
+	const baseUrl = config.baseUrl?.trim().replace(/\/+$/, "");
+	if (!baseUrl || !config.models) return config;
+	const providerIsVertex = config.api === "google-vertex";
+	let prefix: string | undefined;
+	const models = config.models.map(model => {
+		const isVertex = model.api ? model.api === "google-vertex" : providerIsVertex;
+		const match = isVertex ? /^(.*)\/models\/([^/]+)$/.exec(model.id) : null;
+		if (!match) return model;
+		if (prefix !== undefined && prefix !== match[1]) {
+			throw new Error(`pi-models: mixed Vertex model prefixes in one provider (${prefix}, ${match[1]})`);
+		}
+		prefix = match[1];
+		return { ...model, id: match[2], api: "google-generative-ai", thinking: googleLevelThinking(model) };
+	});
+	if (prefix === undefined) return config;
+	return {
+		...config,
+		api: providerIsVertex ? "google-generative-ai" : config.api,
+		baseUrl: `${baseUrl}/${prefix}`,
+		models,
+	};
+}
+
 function mergeBetas(base: string[], existing?: string | string[]): string[] {
 	const merged = [...base];
 	const extra = !existing ? [] : Array.isArray(existing) ? existing : existing.split(",");
@@ -62,7 +118,8 @@ export default function piModels(pi: ExtensionAPI) {
 		throw error;
 	}
 	const { providers = {} } = JSON.parse(raw) as PiModelsFile;
-	for (const [name, config] of Object.entries(providers)) {
+	for (const [name, piConfig] of Object.entries(providers)) {
+		const config = adaptVertexGateway(piConfig);
 		// omp's registerProvider omits `auth`, so anthropic-messages providers default to
 		// isOAuth=true and send Claude Code OAuth betas AI Gateway rejects with 400.
 		const models = config.models ?? [];
