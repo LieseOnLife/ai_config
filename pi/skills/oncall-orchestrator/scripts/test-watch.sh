@@ -306,9 +306,36 @@ printf '%s\r\n' '# Note' '## Needs you' '- [!] Approve #1? Rec: approve ⏫ ^ny-
 touch -t 202601010000 "$note"
 note_run >/dev/null || fail 'structure scan'
 [[ $(replies | wc -l | tr -d ' ') == 6 && $(replies | tail -1 | jq -r '.id + "|" + .text') == 'ny-1|#132 is the right PR' ]] || { replies >&2; fail 'CRLF, untagged item or # answer misread'; }
-# A moved note wakes the orchestrator once and does not stop the watcher.
+jq -r '.eid' "$tmp/note-state/events.jsonl" >"$tmp/note-state/acked.txt"
+# A task indented by two spaces after the bullet ends the item above it; seven hashes are answer text.
+still_note() { printf '%s\n' '## Needs you' '- [!] Approve #1? ^ny-1' '####### seven' "$@" >"$note"; touch -t 202601010000 "$note"; }
+still_note '-  [ ] Unrelated task' '	- unrelated answer' '- [!] Decide #4 ^ny-4' '	- a'
+note_run >/dev/null || fail 'boundary scan'
+[[ $(replies | tail -2 | jq -r '.id + "|" + .text' | paste -sd ';' -) == 'ny-1|####### seven;ny-4|a' ]] || { replies >&2; fail 'two-space task or seven hashes misread'; }
+jq -r '.eid' "$tmp/note-state/events.jsonl" >"$tmp/note-state/acked.txt"
+# An item removed and restored keeps counting revisions, so its next answer is not deduplicated away.
+still_note
+note_run >/dev/null || fail 'removed item scan'
+still_note '- [!] Decide #4 ^ny-4' '	- b'
+note_run >/dev/null || fail 'restored item scan'
+[[ $(replies | tail -1 | jq -r '.id + "|" + .text') == 'ny-4|b' ]] || { replies >&2; fail 'restored item answer lost'; }
+# A queued answer being edited, or in a note that went missing, does not wake the orchestrator.
+[[ $(note_run) == *'new reply ny-4'* ]] || fail 'queued answer not delivered'
+still_note '- [!] Decide #4 ^ny-4' '	- c'
+touch "$note"
+[[ $(note_run) != *'new reply'* ]] || fail 'answer being edited woke the orchestrator'
+# Malformed reply state stops the watcher instead of resetting revisions.
+cp "$tmp/note-state/note-replies.json" "$tmp/replies.json"
+printf '%s\n' '{"ny-4":false}' >"$tmp/note-state/note-replies.json"
+touch -t 202601010000 "$note"
+if note_run >/dev/null 2>&1; then fail 'malformed reply state accepted'; fi
+mv "$tmp/replies.json" "$tmp/note-state/note-replies.json"
+# A moved note wakes the orchestrator once, holds its answers and does not stop the watcher.
 mv "$note" "$note.moved"
-note_run >/dev/null || fail 'missing note stopped the watcher'
+out=$(note_run) || fail 'missing note stopped the watcher'
+[[ $out == *'new note missing'* && $out != *'new reply'* ]] || fail 'missing note not reported, or its answers delivered'
 note_run >/dev/null || fail 'missing note rescan'
 [[ $(jq -c 'select(.kind == "note")' "$tmp/note-state/events.jsonl" | wc -l | tr -d ' ') == 1 ]] || fail 'missing note not reported once'
+note_run --note "$tmp/never.md" >/dev/null || fail 'missing --note stopped the watcher'
+[[ $(jq -r 'select(.kind == "note") | .text' "$tmp/note-state/events.jsonl" | tail -1) == "$tmp/never.md" ]] || fail 'missing --note not reported'
 printf '%s\n' 'PASS: paging, top-level metadata, IH support scope, ignore list, batch wake and ack, safe routing, held queue, status wake/notify, ended/replacement status, shell safety, heartbeat, overlap and half-open boundaries, note answers'

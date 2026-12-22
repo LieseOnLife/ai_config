@@ -13,7 +13,9 @@
 # note-path: the IH note, saved by --note for later runs. Its "## Needs you" section holds
 # "- [!] ... ^ny-<key>" items; any other line below an item, up to the next heading, is Saje's
 # answer unless it starts with 🤖 (the orchestrator's own). note-replies.json keeps each item's
-# last seen checkbox and answer; a change wakes the orchestrator with a "reply" event.
+# last seen checkbox and answer ({p, r}; p is null once the item is gone, so its revision r
+# survives removal); a change wakes the orchestrator with a "reply" event. Reply events wait
+# while the note is missing or still being edited, so a stale answer never wakes it.
 # Fixtures: ONCALL_WATCH_FIXTURES=DIR, with slack-C08MPTABY23.json,
 # slack-C0A0P6WBZBP.json, thread-<channel>-<root>.json, jira.json and prs.json.
 # Slack fixtures contain the same results/messages and pagination_info fields as the MCP tools;
@@ -58,8 +60,8 @@ latest=$state/latest-status.tsv
 here=$(dirname "${BASH_SOURCE[0]}")
 if (( ! dry )); then touch "$events" "$acked" "$ignored" || exit 1; fi
 if [[ -n "$note" ]]; then
-  [[ -f "$note" ]] || { echo "missing note: $note" >&2; exit 2; }
-  note=$(cd "$(dirname "$note")" && printf '%s/%s' "$PWD" "$(basename "$note")") || exit 1
+  # A missing note is reported by note_scan, not fatal: Slack, Jira and PR watching go on.
+  [[ "$note" == /* ]] || note=$PWD/$note
   (( dry )) || printf '%s\n' "$note" >"$state/note-path" || exit 1
 elif [[ -f "$state/note-path" ]]; then note=$(cat "$state/note-path")
 fi
@@ -279,46 +281,57 @@ status_scan() {
   done <"$items"
 }
 
-note_stamp() { stat -L -c '%Y %s %i' -- "$note" 2>/dev/null || stat -L -f '%m %z %i' -- "$note"; }
+note_stamp() { stat -L -c '%Y %s %i' -- "$note" 2>/dev/null || stat -L -f '%m %z %i' -- "$note" 2>/dev/null; }
+# A moved or renamed note must not stop Slack, Jira and PR watching; wake the orchestrator once per path.
+# Fails when the note is still there, so a real read error still stops the watcher.
+note_gone() {
+  [[ -f "$note" ]] && return 1
+  append_event "$(jq -nc --arg p "$note" '{kind:"note",id:"missing",text:$p,eid:("note:missing:"+$p)}')"
+}
+note_valid=0
 note_scan() {
-  [[ -n "$note" ]] || return 0
-  local before after parsed key mark item reply print changed prior rev event store=$state/note-replies.json doc='{}' next='{}' current='{}'
-  if [[ ! -f "$note" ]]; then
-    # A moved or renamed note must not stop Slack, Jira and PR watching; wake the orchestrator once per path.
-    append_event "$(jq -nc --arg p "$note" '{kind:"note",id:"missing",text:$p,eid:("note:missing:"+$p)}')"
-    return
-  fi
-  before=$(note_stamp) || return 1
+  note_valid=0
+  [[ -n "$note" ]] || { note_valid=1; return 0; }
+  local before after parsed key mark item reply print changed prior same rev event store=$state/note-replies.json doc='{}' next current='{}'
+  before=$(note_stamp) || { note_gone || return 1; return 0; }
   # Wait until the note has been still for two minutes, so a half-typed answer is not acted on.
   (( $(date +%s) - ${before%% *} >= 120 )) || return 0
   parsed=$(awk '
     function flush() { if (key != "") { gsub(/\037/, " ", item); gsub(/\037/, " ", reply); printf "%s\037%s\037%s\037%s\n", key, mark, item, reply }; key = "" }
     { sub(/\r$/, "") }
-    /^ ? ? ?#+([ \t]|$)/ { flush(); section = ($0 ~ /^## Needs you[ \t]*$/); next }
+    # ATX headings have one to six hashes; "####### x" is answer text.
+    /^ ? ? ?#+([ \t]|$)/ && !/^ ? ? ?#######/ { flush(); section = ($0 ~ /^## Needs you[ \t]*$/); next }
     !section { next }
     # A callout (the Done and Decisions blocks) or a rule also ends the section.
     /^>[ \t]*\[!/ || /^---+[ \t]*$/ { flush(); section = 0; next }
     # Every top-level task ends the item above it; only tagged ones collect an answer.
-    /^- \[.\] / {
+    /^[-*+][ \t]+\[.\]([ \t]|$)/ {
       flush()
       if ($0 !~ /\^ny-[A-Za-z0-9-]+[ \t]*$/) next
-      mark = substr($0, 4, 1); key = $0; sub(/.*\^/, "", key); sub(/[ \t]+$/, "", key)
-      item = substr($0, 7); sub(/[ \t]*\^ny-[A-Za-z0-9-]+[ \t]*$/, "", item); reply = ""; next
+      match($0, /\[.\]/); mark = substr($0, RSTART + 1, 1); item = substr($0, RSTART + RLENGTH)
+      key = $0; sub(/.*\^/, "", key); sub(/[ \t]+$/, "", key)
+      sub(/^[ \t]+/, "", item); sub(/[ \t]*\^ny-[A-Za-z0-9-]+[ \t]*$/, "", item); reply = ""; next
     }
     key != "" {
       line = $0; sub(/^[ \t]+/, "", line); sub(/^[-*+]([ \t]+|$)/, "", line); sub(/^\[.\]([ \t]+|$)/, "", line); sub(/[ \t]+$/, "", line)
       if (line != "" && index(line, "🤖") != 1) reply = reply (reply == "" ? "" : " / ") line
     }
-    END { flush() }' "$note") || return 1
-  after=$(note_stamp) || return 1
+    END { flush() }' "$note") || { note_gone || return 1; return 0; }
+  after=$(note_stamp) || { note_gone || return 1; return 0; }
   # Obsidian saved while the note was being read: try again next cycle.
   [[ "$after" == "$before" ]] || return 0
-  [[ ! -f "$store" ]] || doc=$(jq -ce 'type == "object"' "$store" >/dev/null && cat "$store") || return 1
+  if [[ -f "$store" ]]; then
+    doc=$(jq -sce 'if length == 1 and (.[0] | type == "object" and all(.[];
+        type == "object" and (.p == null or (.p | type) == "string") and (.r | type) == "number" and .r >= 0 and .r == (.r | floor)))
+      then .[0] else error("invalid reply state") end' "$store") || return 1
+  fi
+  # Items missing from the note keep their revision, so one restored later gets new event IDs.
+  next=$(jq -c 'map_values(.p = null)' <<<"$doc") || return 1
   # A unit separator, not a tab, so an empty field does not shift the others.
   while IFS=$'\x1f' read -r key mark item reply; do
     [[ -n "$key" ]] || continue
     print="$mark"$'\x1f'"$reply" changed=1
-    prior=$(jq -c --arg k "$key" '.[$k] // empty | if type == "string" then {p: ., r: 0} else . end' <<<"$doc") || return 1
+    prior=$(jq -c --arg k "$key" '.[$k] // empty' <<<"$doc") || return 1
     if [[ -z "$prior" ]]; then
       rev=0
       # A new open item gets one desktop alert, so Saje needn't watch the note for it.
@@ -326,8 +339,8 @@ note_scan() {
         "$here/notify.sh" --state-dir "$state" --key "ny:$key" 'Oncall: needs you' "${item:0:200}" || return 1
       fi
     else
-      rev=$(jq -r '.r' <<<"$prior")
-      if [[ $(jq -r '.p' <<<"$prior") == "$print" ]]; then changed=0; else rev=$((rev + 1)); fi
+      IFS=$'\t' read -r same rev < <(jq -r --arg p "$print" '[.p == $p, .r] | @tsv' <<<"$prior") || return 1
+      if [[ "$same" == true ]]; then changed=0; else rev=$((rev + 1)); fi
     fi
     next=$(jq -c --arg k "$key" --arg p "$print" --argjson r "$rev" '.[$k] = {p: $p, r: $r}' <<<"$next") || return 1
     # An unanswered open item is what the orchestrator writes; only Saje's answers and ticks wake it.
@@ -344,13 +357,16 @@ note_scan() {
   jq -r --argjson cur "$current" --rawfile acks "$acked" \
     '($acks | split("\n")) as $done | select(.kind == "reply" and $cur[.id] != .eid and (.eid as $e | $done | index($e) | not)) | .eid' \
     "$events" >>"$acked" || return 1
-  printf '%s\n' "$next" >"$state/.replies.$$.tmp" && mv "$state/.replies.$$.tmp" "$store"
+  printf '%s\n' "$next" >"$state/.replies.$$.tmp" && mv "$state/.replies.$$.tmp" "$store" || return 1
+  note_valid=1
 }
 # Print every pending event the orchestrator can act on now (held activity stays queued).
 pending_events() {
   local event id kind row target status seen
   while IFS= read -r event; do
     kind=$(jq -r '.kind' <<<"$event")
+    # An answer waits until this cycle read the note whole, so an edited or withdrawn one never wakes.
+    [[ "$kind" != reply ]] || (( note_valid )) || continue
     if [[ "$kind" == slack || "$kind" == jira || "$kind" == pr ]]; then
       id=$(jq -r '.id' <<<"$event"); row=$(registry_row "$id")
       if [[ -n "$row" ]]; then
