@@ -267,10 +267,13 @@ write_note() { printf '%s\n' '# Note' '## Needs you' "- [$1] Approve #1? Rec: ap
 note_run() { ONCALL_WATCH_FIXTURES="$tmp/note-fixtures" bash "$here/watch.sh" --state-dir "$tmp/note-state" "$@" --once; }
 replies() { jq -c 'select(.kind == "reply")' "$tmp/note-state/events.jsonl"; }
 write_note '!' ''
+rm -f "$tmp/notifications"
 note_run --note "$note" >/dev/null || fail 'note scan'
 [[ -z $(replies) ]] || fail 'unanswered items woke the orchestrator'
+[[ $(wc -l <"$tmp/notifications" | tr -d ' ') == 2 ]] || fail 'new Needs-you items not notified once each'
 write_note '!' '	- [ ] yes, approve it'
 note_run >/dev/null || fail 'saved note path'
+[[ $(wc -l <"$tmp/notifications" | tr -d ' ') == 2 ]] || fail 'seen Needs-you item notified again'
 [[ $(replies | jq -r '.id + "|" + .mark + "|" + .text + "|" + .item') == 'ny-1|!|yes, approve it|Approve #1? Rec: approve ⏫' ]] || fail 'answer not read'
 jq -r '.eid' "$tmp/note-state/events.jsonl" >"$tmp/note-state/acked.txt"
 write_note '!' "$(printf '\t- [ ] yes, approve it\n\t- 🤖 approved draft is ready')"
@@ -287,4 +290,25 @@ jq -r '.eid' "$tmp/note-state/events.jsonl" >"$tmp/note-state/acked.txt"
 write_note 'x' "$(printf '\t- [ ] yes, approve it\n\t- 🤖 approved draft is ready\n\tactually wait')"
 note_run >/dev/null || fail 'checkbox scan'
 [[ $(replies | tail -1 | jq -r '.mark + .id') == 'xny-1' && $(replies | wc -l | tr -d ' ') == 3 ]] || fail 'checked box'
+jq -r '.eid' "$tmp/note-state/events.jsonl" >"$tmp/note-state/acked.txt"
+# Changing the answer back to an earlier one still wakes the orchestrator.
+write_note '!' '	- [ ] yes, approve it'
+note_run >/dev/null || fail 'revert scan'
+[[ $(replies | wc -l | tr -d ' ') == 4 && $(replies | tail -1 | jq -r .text) == 'yes, approve it' ]] || fail 'answer changed back was dropped'
+# An answer changed before it was handled withdraws the queued one.
+write_note '!' '	- [ ] no, wait'
+note_run >/dev/null || fail 'withdraw scan'
+pending=$(jq -r 'select(.kind == "reply") | .eid' "$tmp/note-state/events.jsonl" | grep -vxFf "$tmp/note-state/acked.txt")
+[[ $pending == $(replies | tail -1 | jq -r .eid) && $(replies | tail -1 | jq -r .text) == 'no, wait' ]] || fail 'withdrawn answer still pending'
+jq -r '.eid' "$tmp/note-state/events.jsonl" >"$tmp/note-state/acked.txt"
+# CRLF lines, an untagged item, and an answer starting with # keep each answer under its own item.
+printf '%s\r\n' '# Note' '## Needs you' '- [!] Approve #1? Rec: approve ⏫ ^ny-1' '#132 is the right PR' '- [!] untagged item' '	- answer to untagged' '- [!] Decide #2 ^ny-2' '  ## Links' '- [!] Ops review ^ny-3' 'not in the section' >"$note"
+touch -t 202601010000 "$note"
+note_run >/dev/null || fail 'structure scan'
+[[ $(replies | wc -l | tr -d ' ') == 6 && $(replies | tail -1 | jq -r '.id + "|" + .text') == 'ny-1|#132 is the right PR' ]] || { replies >&2; fail 'CRLF, untagged item or # answer misread'; }
+# A moved note wakes the orchestrator once and does not stop the watcher.
+mv "$note" "$note.moved"
+note_run >/dev/null || fail 'missing note stopped the watcher'
+note_run >/dev/null || fail 'missing note rescan'
+[[ $(jq -c 'select(.kind == "note")' "$tmp/note-state/events.jsonl" | wc -l | tr -d ' ') == 1 ]] || fail 'missing note not reported once'
 printf '%s\n' 'PASS: paging, top-level metadata, IH support scope, ignore list, batch wake and ack, safe routing, held queue, status wake/notify, ended/replacement status, shell safety, heartbeat, overlap and half-open boundaries, note answers'

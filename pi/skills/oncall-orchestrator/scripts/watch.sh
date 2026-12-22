@@ -278,37 +278,68 @@ status_scan() {
   done <"$items"
 }
 
+note_stamp() { stat -c '%Y %s %i' "$note" 2>/dev/null || stat -f '%m %z %i' "$note"; }
 note_scan() {
   [[ -n "$note" ]] || return 0
-  [[ -f "$note" ]] || { echo "missing note: $note" >&2; return 1; }
-  local mtime key mark item reply print stored event store=$state/note-replies.json doc='{}' next='{}'
-  mtime=$(stat -c %Y "$note" 2>/dev/null || stat -f %m "$note") || return 1
+  local before after parsed key mark item reply print changed prior rev event store=$state/note-replies.json doc='{}' next='{}' current='{}'
+  if [[ ! -f "$note" ]]; then
+    # A moved or renamed note must not stop Slack, Jira and PR watching; wake the orchestrator once per path.
+    append_event "$(jq -nc --arg p "$note" '{kind:"note",id:"missing",text:$p,eid:("note:missing:"+$p)}')"
+    return
+  fi
+  before=$(note_stamp) || return 1
   # Wait until the note has been still for two minutes, so a half-typed answer is not acted on.
-  (( $(date +%s) - mtime >= 120 )) || return 0
-  [[ ! -f "$store" ]] || doc=$(cat "$store")
-  while IFS=$'\t' read -r key mark item reply; do
-    print="$mark"$'\x1f'"$reply"
-    next=$(jq -c --arg k "$key" --arg v "$print" '.[$k] = $v' <<<"$next")
-    stored=$(jq -r --arg k "$key" '.[$k] // ""' <<<"$doc")
-    # An unanswered open item is what the orchestrator writes; only Saje's changes wake it.
-    [[ "$print" != "$stored" && ( "$mark" != '!' || -n "$reply" ) ]] || continue
-    event=$(jq -nc --arg k "$key" --arg m "$mark" --arg i "$item" --arg r "$reply" --arg h "$(printf '%s' "$print" | cksum | cut -d' ' -f1)" \
-      '{kind:"reply",id:$k,mark:$m,item:$i,text:$r,eid:("reply:"+$k+":"+$h)}')
-    append_event "$event" || return 1
-  done < <(awk '
+  (( $(date +%s) - ${before%% *} >= 120 )) || return 0
+  parsed=$(awk '
     function flush() { if (key != "") { gsub(/\t/, " ", item); gsub(/\t/, " ", reply); printf "%s\t%s\t%s\t%s\n", key, mark, item, reply }; key = "" }
-    /^#/ { flush(); section = ($0 ~ /^## Needs you[ \t]*$/); next }
+    { sub(/\r$/, "") }
+    /^ ? ? ?#+([ \t]|$)/ { flush(); section = ($0 ~ /^## Needs you[ \t]*$/); next }
     !section { next }
-    /^- \[.\] .*\^ny-[A-Za-z0-9-]+[ \t]*$/ {
-      flush(); mark = substr($0, 4, 1); key = $0; sub(/.*\^/, "", key); sub(/[ \t]+$/, "", key)
+    # Every top-level task ends the item above it; only tagged ones collect an answer.
+    /^- \[.\] / {
+      flush()
+      if ($0 !~ /\^ny-[A-Za-z0-9-]+[ \t]*$/) next
+      mark = substr($0, 4, 1); key = $0; sub(/.*\^/, "", key); sub(/[ \t]+$/, "", key)
       item = substr($0, 7); sub(/[ \t]*\^ny-[A-Za-z0-9-]+[ \t]*$/, "", item); reply = ""; next
     }
     key != "" {
       line = $0; sub(/^[ \t]+/, "", line); sub(/^[-*+] /, "", line); sub(/^\[.\] /, "", line); sub(/[ \t]+$/, "", line)
       if (line != "" && index(line, "🤖") != 1) reply = reply (reply == "" ? "" : " / ") line
     }
-    END { flush() }' "$note")
+    END { flush() }' "$note") || return 1
+  after=$(note_stamp) || return 1
+  # Obsidian saved while the note was being read: try again next cycle.
+  [[ "$after" == "$before" ]] || return 0
+  [[ ! -f "$store" ]] || doc=$(cat "$store")
+  while IFS=$'\t' read -r key mark item reply; do
+    [[ -n "$key" ]] || continue
+    print="$mark"$'\x1f'"$reply" changed=1
+    prior=$(jq -c --arg k "$key" '.[$k] // empty | if type == "string" then {p: ., r: 0} else . end' <<<"$doc")
+    if [[ -z "$prior" ]]; then
+      rev=0
+      # A new open item gets one desktop alert, so Saje needn't watch the note for it.
+      if [[ "$mark" == '!' ]] && (( ! dry )); then
+        "$here/notify.sh" --state-dir "$state" --key "ny:$key" 'Oncall: needs you' "${item:0:200}" || return 1
+      fi
+    else
+      rev=$(jq -r '.r' <<<"$prior")
+      if [[ $(jq -r '.p' <<<"$prior") == "$print" ]]; then changed=0; else rev=$((rev + 1)); fi
+    fi
+    next=$(jq -c --arg k "$key" --arg p "$print" --argjson r "$rev" '.[$k] = {p: $p, r: $r}' <<<"$next")
+    # An unanswered open item is what the orchestrator writes; only Saje's answers and ticks wake it.
+    [[ "$mark" != '!' || -n "$reply" ]] || continue
+    # Each change of an item gets a new revision, so an answer changed back to an earlier one still wakes.
+    event=$(jq -nc --arg k "$key" --arg m "$mark" --arg i "$item" --arg r "$reply" --argjson n "$rev" \
+      '{kind:"reply",id:$k,mark:$m,item:$i,text:$r,eid:("reply:"+$k+":"+($n|tostring))}')
+    current=$(jq -c --arg k "$key" --argjson e "$event" '.[$k] = $e.eid' <<<"$current")
+    (( changed )) || continue
+    append_event "$event" || return 1
+  done <<<"$parsed"
   (( dry )) && return 0
+  # Saje changed, cleared or removed an answer that is still queued: it is withdrawn, so acknowledge it.
+  jq -r --argjson cur "$current" --rawfile acks "$acked" \
+    '($acks | split("\n")) as $done | select(.kind == "reply" and $cur[.id] != .eid and (.eid as $e | $done | index($e) | not)) | .eid' \
+    "$events" >>"$acked" || return 1
   printf '%s\n' "$next" >"$state/.replies.$$.tmp" && mv "$state/.replies.$$.tmp" "$store"
 }
 # Print every pending event the orchestrator can act on now (held activity stays queued).
