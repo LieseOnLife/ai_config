@@ -86,13 +86,13 @@ While a flag of yours is open, keep a watcher running as a background job (a lon
 "$L" wait "<project note>" --who "🤖 <your role>"
 ```
 
-It reads only the note's modified time, once a minute, and costs no tokens. When the note holds an answer you haven't handled and has been unchanged for 2 minutes (she's done typing), it prints the answers and exits, which wakes you. A workspace sees her edit in its vault copy within 5 minutes. A swarm lead leaves out `--who`, to get every flag in the ledger, and leaves it out of `answers` and `handled` too: each `--who` keeps its own list of handled answers.
+It reads only the note's modified time, once a minute, and costs no tokens. When the note holds an answer you haven't handled and has been unchanged for 2 minutes (she's done typing), it prints the answers and exits, which wakes you. On a workspace the 2 minutes count up to the last vault sync pass (every 5 minutes while the laptop is awake), so an answer takes up to about 8 minutes to arrive. A swarm lead leaves out `--who`, to get every flag in the ledger, and leaves it out of `answers` and `handled` too: each `--who` keeps its own list of handled answers.
 
 On each answer:
 1. Act on it: `[w]` means carry on as you are; `[c]` means do what her answer says, and record any new call it leads you to as its own line.
 2. `"$L" handled "<project note>" --who "🤖 <your role>" <id>…`, with the ids `wait` printed (`d042`), so it skips them next time. Then start `wait` again while you have open flags.
 
-Starting work on a project, run `"$L" answers "<project note>" --who "🤖 <your role>"` once: answers to flags a previous agent in your role raised are now yours. An answer to an agent that has ended and had no successor waits there for the next one; the swarm lead picks up its slices'.
+Starting work on a project, run `"$L" answers "<project note>" --who "🤖 <your role>"` once: answers to flags a previous agent in your role raised are now yours. Exit 3 means Saje may still be typing: run `wait` instead. An answer to an agent that has ended and had no successor waits there for the next one; the swarm lead picks up its slices'.
 
 When Saje answers somewhere else (in chat, or relayed by `whats-up`), record it under its flag: `"$L" answer "<project note>" <id> keep|change "<where>" ["<her answer>"]`, which sets the box and adds her answer as an indented line with the time. Only Saje answers a flag. An `ask` form that submitted its preselection on timeout leaves the flag `[f]`.
 

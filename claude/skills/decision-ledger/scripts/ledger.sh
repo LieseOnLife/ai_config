@@ -9,14 +9,17 @@
 #       record one decision in decision order; print the ledger path and the summary line
 #   ledger.sh whoami --model <model> [--role <role>] [--harness <name>] [--session <id>]
 #       print this agent's <who>: "🤖 <role> (<harness> <model> · <session> · <machine>/<terminal>)"
-#   ledger.sh answers <project> [--who <name>]
+#   ledger.sh answers <project> [--who <name>] [--quiet <s>]
 #       print the flags Saje answered that you haven't handled: "<id> [w|c] <line>", then her
 #       indented answer lines. Skips flags she marked 🤔 (hold) and a [c] with no answer yet.
+#       Exits 3, printing none, when the note isn't quiet yet (see wait): she may still be typing.
 #   ledger.sh handled <project> [--who <name>] <id>...
 #       mark answers as acted on, so `answers` and `wait` skip them
 #   ledger.sh wait <project> [--who <name>] [--every <s>] [--quiet <s>]
 #       check the note's modified time every 60 s; once it holds an unhandled answer and has been
 #       unchanged for 120 s (she's done typing), print `answers` and exit 0. Costs no tokens.
+#       A workspace counts the 120 s up to the start of the last vault sync pass, not to now: her
+#       later edits, or a 🤔, may still be on the laptop.
 #   ledger.sh answer [--at <time>] <project> <id> keep|change <via> [<answer>]
 #       record an answer she gave somewhere else (chat, whats-up) under its flag
 #
@@ -111,7 +114,8 @@ chars() { local n; n=$(printf '%s' "$1" | perl -CS -0777 -ne 'print length'); pr
 # write <op>: under an exclusive flock on this ledger's lock file, create LEDGER from the template
 # when it's missing, then run <op> (add | answer) on it. One perl process does it all; the kernel
 # drops the lock when the process ends, so a killed writer can't leave it stuck. Each write goes to
-# a temp file renamed over the ledger.
+# a temp file renamed over the ledger. In a workspace's copy of the vault each write waits for a new
+# second, because the vault sync compares times to the second and the laptop wins a tie.
 #   add:    insert the summary line before the first decision made later than AT, and its details
 #           entry at AT's place under AT's day heading. Ids are d001, d002, … in recording order.
 #   answer: set ID's box to BOX and add ANSWER as an indented line under it.
@@ -120,10 +124,10 @@ write() {
   mkdir -p "$locks" "$(dirname "$LEDGER")"
   OP="$1" LOCKFILE="$locks/$(printf '%s' "$LEDGER" | cksum | cut -d' ' -f1).lock" LEDGER="$LEDGER" \
   TEMPLATE="$VAULT/Extras/Templates/🌳 Decision Ledger.md" NAME="🌳 $TITLE - Decision Ledger" \
-  PROJECT="$PROJECT" CREATED="$(date '+%Y-%m-%d %H:%M:%S')" \
+  PROJECT="$PROJECT" CREATED="$(date '+%Y-%m-%d %H:%M:%S')" SYNCED="$VAULT/.synced-at" \
   perl -MFcntl=:flock -MTime::Local=timegm -e '
     sub slurp { open my $f, "<", $_[0] or die "ledger.sh: cannot read $_[0]: $!\n"; local $/; <$f> }
-    sub spew { open my $f, ">", "$_[0].new" or die "ledger.sh: cannot write $_[0]: $!\n"; print $f $_[1]; close $f or die; rename "$_[0].new", $_[0] or die "ledger.sh: cannot replace $_[0]: $!\n" }
+    sub spew { if (-e $ENV{SYNCED} && -e $_[0]) { select undef, undef, undef, 0.05 while (stat $_[0])[9] == time } open my $f, ">", "$_[0].new" or die "ledger.sh: cannot write $_[0]: $!\n"; print $f $_[1]; close $f or die; rename "$_[0].new", $_[0] or die "ledger.sh: cannot replace $_[0]: $!\n" }
     open my $lock, ">>", $ENV{LOCKFILE} or die "ledger.sh: cannot open lock $ENV{LOCKFILE}: $!\n";
     flock $lock, LOCK_EX or die "ledger.sh: cannot lock $ENV{LOCKFILE}: $!\n";
     my $ledger = $ENV{LEDGER};
@@ -209,15 +213,20 @@ answered() {
     while (<$f>) {
       if (/^## /) { $in = /^## 🧭 Decisions/; next }
       next unless $in;
-      if (/^- \[(.)\] /) { push @items, { box => $1, line => $_, kids => [] }; next }
-      push @{ $items[-1]{kids} }, $_ if @items && /^(\t|  )\s*\S/;
+      if (/^- \[(.)\] /) { push @items, { box => $1, line => $_, kids => [], text => 0 }; next }
+      next unless @items && /^\s+(\S[^\r\n]*)/;
+      my $said = $1;
+      push @{ $items[-1]{kids} }, $_;
+      # Only list markers, a checkbox or a divider (---): an answer still to be typed.
+      next if $said =~ /^(?:(?:[-*+]|\d+[.)])(?:\s+|$))*(?:\[.\]\s*)?(?:([-*_])(?:\s*\g1){2,}\s*)?$/;
+      $items[-1]{text} = 1;
     }
     for my $it (@items) {
       next unless $it->{box} =~ /^[wc]$/;
       my ($id) = $it->{line} =~ /\[\[#\^(d\d+)\|›\]\]\s*$/ or next;
       next if $seen{$id};
       next if length $ENV{WHO} && $it->{line} !~ /^- \[.\] \Q$ENV{WHO}\E: /;
-      next if $it->{box} eq "c" && !@{ $it->{kids} };
+      next if $it->{box} eq "c" && !$it->{text};
       next if grep { /🤔/ } $it->{line}, @{ $it->{kids} };
       print "$id $it->{line}", @{ $it->{kids} };
     }'
@@ -230,8 +239,25 @@ seen_file() {  # <ledger> <who> → the file that lists the ids this who has han
 # opt_who "$@" → WHO from a --who <name> at the front; sets NWHO to how many args it used
 opt_who() { WHO='' NWHO=0; if [[ "${1:-}" == --who ]]; then WHO=${2:-}; [[ -n "$WHO" ]] || die "--who needs a name"; NWHO=2; fi; }
 
-# changed <file> → "<modified time, to the nanosecond> <size>": two edits in one second still differ
-changed() { perl -MTime::HiRes=stat -e 'my @s = stat shift; printf "%.9f %d", @s ? @s[9, 7] : (0, 0)' "$1"; }
+# changed <file> → "<modified time> <size> <inode> <status time>", times to the nanosecond: two
+# edits in one second still differ, and so does a replaced file that kept its modified time
+changed() { perl -MTime::HiRes=stat -e 'my @s = stat shift; printf "%.9f %d %d %.9f", @s ? @s[9, 7, 1, 10] : (0) x 4' "$1"; }
+
+QUIET=120  # seconds a note must be unchanged before its answers count (see wait in the usage)
+
+# settled <what changed printed> <seconds> → true when that change is at least that old, as of now or,
+# in a workspace's copy of the vault, as of the pass vault-ws-sync.sh last recorded there
+settled() {
+  local now
+  if [[ -e "$VAULT/.synced-at" ]]; then
+    now=$(cat "$VAULT/.synced-at" 2>/dev/null)
+    # Damaged, or from the future: wait for the next pass to write it again.
+    [[ "$now" =~ ^[0-9]{1,11}$ ]] && (( 10#$now <= $(date +%s) )) || return 1
+  else
+    now=$(date +%s)
+  fi
+  (( 10#$now - ${1%%[. ]*} >= 10#$2 ))
+}
 
 cmd=${1:-}
 shift || true
@@ -331,8 +357,19 @@ case "$cmd" in
     ;;
   answers)
     take_project "$@"; shift "$NPROJ"
-    opt_who "$@"; shift "$NWHO"; [[ $# -eq 0 ]] || usage
-    answered "$LEDGER" "$WHO" "$(seen_file "$LEDGER" "$WHO")"
+    opt_who "$@"; shift "$NWHO"
+    quiet=$QUIET
+    if [[ "${1:-}" == --quiet ]]; then quiet=${2:-}; shift 2 || usage; fi
+    [[ $# -eq 0 ]] || usage
+    [[ "$quiet" =~ ^[0-9]+$ ]] || die "--quiet takes whole seconds"
+    c=$(changed "$LEDGER")
+    out=$(answered "$LEDGER" "$WHO" "$(seen_file "$LEDGER" "$WHO")")
+    [[ -n "$out" ]] || exit 0
+    if ! settled "$c" "$quiet" || [[ "$(changed "$LEDGER")" != "$c" ]]; then
+      echo "ledger.sh: the note has not been quiet for $quiet s yet, so Saje may still be typing. Run wait, or answers again later." >&2
+      exit 3
+    fi
+    printf '%s\n' "$out"
     ;;
   handled)
     take_project "$@"; shift "$NPROJ"
@@ -343,7 +380,7 @@ case "$cmd" in
   wait)
     take_project "$@"; shift "$NPROJ"
     opt_who "$@"; shift "$NWHO"
-    every=60 quiet=120
+    every=60 quiet=$QUIET
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --every) every=${2:-}; shift 2 || usage ;;
@@ -351,16 +388,17 @@ case "$cmd" in
         *) usage ;;
       esac
     done
-    [[ "$every$quiet" =~ ^[0-9]+$ ]] || die "--every and --quiet take whole seconds"
+    [[ "$every" =~ ^[0-9]+$ && "$quiet" =~ ^[0-9]+$ ]] || die "--every and --quiet take whole seconds"
     seen=$(seen_file "$LEDGER" "$WHO") last='' out=''
     # Only a change to the note makes it read it; the quiet window lets her finish typing. Before
-    # exiting it reads again, so an answer handled meanwhile (by a chat turn) isn't acted on twice.
+    # exiting it reads again, so an answer handled meanwhile (by a chat turn) isn't acted on twice,
+    # and starts the window over if she edited the note during that read.
     while :; do
       c=$(changed "$LEDGER")
       if [[ "$c" != "$last" ]]; then out=$(answered "$LEDGER" "$WHO" "$seen"); last=$c; fi
-      if [[ -n "$out" ]] && (( $(date +%s) - ${c%%[. ]*} >= quiet )); then
+      if [[ -n "$out" ]] && settled "$c" "$quiet"; then
         out=$(answered "$LEDGER" "$WHO" "$seen")
-        [[ -z "$out" ]] || { printf '%s\n' "$out"; exit 0; }
+        if [[ -n "$out" && "$(changed "$LEDGER")" == "$c" ]]; then printf '%s\n' "$out"; exit 0; fi
       fi
       sleep "$every"
     done
