@@ -8,6 +8,8 @@
 # Exit 1 when the key can't be minted, the gateway can't be reached, or its catalog is unusable.
 set +x  # the key must never reach a trace
 set -eu
+set +a  # never auto-export the key into curl's environment
+unset key
 dda=$(command -v dd-auth 2>/dev/null || echo /opt/dogbrew/bin/dd-auth)
 key=$("$dda" --domain app.datadoghq.com --inject-scopes ai_gateway_usage --output 2>/dev/null \
   | sed -n 's/^DD_APP_KEY=//p' | head -1) || true

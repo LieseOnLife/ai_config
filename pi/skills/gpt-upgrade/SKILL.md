@@ -11,7 +11,7 @@ The Datadog AI Gateway adds OpenAI's releases days or weeks after OpenAI ships t
 
 ## 1. Work out each pin's target
 
-- **Served:** `~/.pi/agent/skills/gpt-upgrade/scripts/gateway-gpt.sh` prints `<version> <variant> <id>`, newest first (`6.2 sol openai/gpt-6.2-sol`), from the **public** AI Gateway's `oai-codex` catalog, the route `ai-gw-openai` uses (`~/.pi/agent/public-gateway.json`). It lists only plain release variants, which is all a pin ever uses. Exit 1 means no key, no gateway, or an empty or unreadable catalog: park this with `dd-auth` (or `ddtool auth login`) as the fix.
+- **Served:** `~/.pi/agent/skills/gpt-upgrade/scripts/gateway-gpt.sh` prints `<version> <variant> <id>`, newest first (`6.2 sol openai/gpt-6.2-sol`), from the **public** AI Gateway's `oai-codex` catalog, the route `ai-gw-openai` uses (`~/.pi/agent/public-gateway.json`). It lists only plain release variants, which is all a pin ever uses. On exit 1, read its stderr: `no AI Gateway key` means a login problem (park with `ddtool auth login` as the fix); an HTTP error or an empty, unreadable or GPT-less catalog is a gateway problem (park it and retry on the next run).
 - **Pinned:** on the laptop, `rg -n 'gpt-[0-9]' ~/.omp/agent/config.yml ~/.omp/agent/agents ~/.omp/agent/AGENTS.md ~/.pi/agent/agents ~/.pi/agent/AGENTS.md ~/.pi/agent/skills/swarm ~/.pi/agent/skills/delegation ~/.claude/CLAUDE.md ~/.claude/skills/swarm ~/.codex/AGENTS.md ~/.config/zed/settings.json`; on a workspace, the same minus the `.claude`, `.codex` and `.config/zed` paths. Codex's `model` in `~/.codex/config.toml` is a bare OpenAI id that Codex sends to OpenAI directly, so it isn't compared with the gateway list; step 4 handles it.
 
 For every pin, pick its target:
@@ -29,7 +29,7 @@ On the laptop and each workspace that is up, for each target id not yet in its `
 ```bash
 M=~/.pi/agent/models.json; B=~/dd/datadog-pi-packages/packages/refresh-models/bin/refresh-models.mjs
 cp "$M" "$M.bak-$(date +%Y%m%d%H%M)"
-jq --arg id 'openai/gpt-6.2-sol' '.providers["ai-gw-openai"].models |= (if any(.id == $id) then . else . + [{id: $id}] end)' "$M" > "$M.tmp" && mv "$M.tmp" "$M"
+jq --arg id 'openai/gpt-6.2-sol' '.providers["ai-gw-openai"].models |= (if any(.id == $id or .id == ($id | ltrimstr("openai/"))) then . else . + [{id: $id}] end)' "$M" > "$M.tmp" && mv "$M.tmp" "$M"
 r=$("$B" --json); printf '%s\n' "$r" | jq -c '{exitCode, added, removed}'
 ```
 
