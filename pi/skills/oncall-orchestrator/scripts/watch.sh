@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
 # Source in a subshell of an omp bash job, where the MCP builtins are available.
-# Usage: (source watch.sh --state-dir DIR [--dry-run] [--once] [--interval SECONDS])
-#        (source watch.sh --state-dir DIR --ack EID)
+# Usage: (source watch.sh --state-dir DIR [--note FILE] [--dry-run] [--once] [--interval SECONDS])
+#        (source watch.sh --state-dir DIR --ack EID [--ack EID ...])
+#        (source watch.sh --state-dir DIR --ignore ITEM-ID)
+# The exit prints every pending event, one "new <kind> <id> ..." line each, so one wake handles a batch.
+# ignore.txt: item IDs (as in items.tsv) whose Slack, Jira and PR activity is dropped, one per line.
+# latest-status.tsv: item ID, newest worker status line. Only blocked:/done: lines wake the
+# orchestrator (and raise a desktop notification); started/plan:/update: only refresh this file.
 # cursor.json: {"ts":"<initial Unix seconds>","sources":{...},"timer":"YYYY-MM-DD"}.
 # events.jsonl is append-only; acked.txt contains event IDs, one per line.
 # items.tsv: item ID, terminal address, status-file path, last-seen Unix timestamp (tab-separated).
+# note-path: the IH note, saved by --note for later runs. Its "## Needs you" section holds
+# "- [!] ... ^ny-<key>" items; any other line below an item, up to the next heading, is Saje's
+# answer unless it starts with 🤖 (the orchestrator's own). note-replies.json keeps each item's
+# last seen checkbox and answer ({p, r}; p is null once the item is gone, so its revision r
+# survives removal); a change wakes the orchestrator with a "reply" event. Reply events wait
+# while the note is missing or still being edited, so a stale answer never wakes it.
 # Fixtures: ONCALL_WATCH_FIXTURES=DIR, with slack-C08MPTABY23.json,
 # slack-C0A0P6WBZBP.json, thread-<channel>-<root>.json, jira.json and prs.json.
 # Slack fixtures contain the same results/messages and pagination_info fields as the MCP tools;
@@ -14,19 +25,21 @@ set -uo pipefail
 # shellcheck source-path=SCRIPTDIR source=terminal-state.sh
 source "$(dirname "${BASH_SOURCE[0]}")/terminal-state.sh"
 
-state='' dry=0 once=0 interval=180 ack_id=''
+state='' note='' dry=0 once=0 interval=180 ack_ids=() ignore_ids=()
 while (($#)); do
   case "$1" in
     --state-dir) state=${2:?}; shift 2;;
+    --note) note=${2:?}; shift 2;;
     --dry-run) dry=1; once=1; shift;;
     --once) once=1; shift;;
     --interval) interval=${2:?}; shift 2;;
-    --ack) ack_id=${2:?}; shift 2;;
+    --ack) ack_ids+=("${2:?}"); shift 2;;
+    --ignore) ignore_ids+=("${2:?}"); shift 2;;
     *) echo "unknown argument: $1" >&2; exit 2;;
   esac
 done
 [[ -n "$state" && -r "$state/cursor.json" && "$interval" =~ ^[0-9]+$ ]] || {
-  echo 'usage: watch.sh --state-dir DIR [--dry-run] [--once] [--interval SECONDS] | --ack EID' >&2; exit 2;
+  echo 'usage: watch.sh --state-dir DIR [--note FILE] [--dry-run] [--once] [--interval SECONDS] | --ack EID... | --ignore ITEM-ID...' >&2; exit 2;
 }
 cursor=$state/cursor.json
 items=$state/items.tsv
@@ -42,11 +55,31 @@ save_cursor() {
 events=$state/events.jsonl
 acked=$state/acked.txt
 offsets=$state/status-offsets.json
-if (( ! dry )); then touch "$events" "$acked" || exit 1; fi
-if [[ -n "$ack_id" ]]; then
+ignored=$state/ignore.txt
+latest=$state/latest-status.tsv
+here=$(dirname "${BASH_SOURCE[0]}")
+if (( ! dry )); then touch "$events" "$acked" "$ignored" || exit 1; fi
+if [[ -n "$note" ]]; then
+  # A missing note is reported by note_scan, not fatal: Slack, Jira and PR watching go on.
+  [[ "$note" == /* ]] || note=$PWD/$note
+  (( dry )) || printf '%s\n' "$note" >"$state/note-path" || exit 1
+elif [[ -f "$state/note-path" ]]; then note=$(cat "$state/note-path")
+fi
+if (( ${#ignore_ids[@]} )); then
+  (( dry == 0 )) || { echo '--ignore cannot be combined with --dry-run' >&2; exit 2; }
+  for ignore_id in "${ignore_ids[@]}"; do
+    grep -Fxq -- "$ignore_id" "$ignored" || printf '%s\n' "$ignore_id" >>"$ignored"
+  done
+  (( ${#ack_ids[@]} )) || exit 0
+fi
+if (( ${#ack_ids[@]} )); then
   (( dry == 0 )) || { echo '--ack cannot be combined with --dry-run' >&2; exit 2; }
-  jq -e --arg id "$ack_id" 'select(.eid == $id)' "$events" >/dev/null || { echo 'unknown event ID' >&2; exit 2; }
-  grep -Fxq -- "$ack_id" "$acked" || printf '%s\n' "$ack_id" >>"$acked"
+  for ack_id in "${ack_ids[@]}"; do
+    jq -e --arg id "$ack_id" 'select(.eid == $id)' "$events" >/dev/null || { echo "unknown event ID: $ack_id" >&2; exit 2; }
+  done
+  for ack_id in "${ack_ids[@]}"; do
+    grep -Fxq -- "$ack_id" "$acked" || printf '%s\n' "$ack_id" >>"$acked"
+  done
   exit 0
 fi
 
@@ -89,7 +122,7 @@ search_channel() {
     else
       local args=(--filters "in:<#$channel> after:$day" --natural-language-query '' --sort timestamp --include-bots --no-include-context --limit 20)
       [[ -z "$token" ]] || args+=(--cursor "$token")
-      response=$(mcp__slack_search_public_and_private "${args[@]}") || return 1
+      response=$(mcp-slack search_public_and_private "${args[@]}") || return 1
     fi
     jq -e '.results | type == "string"' <<<"$response" >/dev/null || return 1
     parse_search "$channel" "$from" "$until" <<<"$response" >>"$tmp/slack" || return 1
@@ -110,7 +143,7 @@ thread_read() {
     else
       local args=("$channel" "$root" --limit 1000)
       [[ -z "$token" ]] || args+=(--cursor "$token")
-      response=$(mcp__slack_read_thread "${args[@]}") || return 2
+      response=$(mcp-slack read_thread "${args[@]}") || return 2
     fi
     jq -e '.messages | type == "string"' <<<"$response" >/dev/null || return 2
     token=$(next_page "$response")
@@ -133,7 +166,7 @@ fetch_jira() {
     else
       local args=(datadoghq.atlassian.net "$jql" --maxResults 100 --fields summary --fields updated)
       [[ -z "$token" ]] || args+=(--nextPageToken "$token")
-      response=$(mcp__atlassian_searchjiraissuesusingjql "${args[@]}") || return 1
+      response=$(mcp-atlassian searchjiraissuesusingjql "${args[@]}") || return 1
     fi
     jq -e '.data.issues | type == "array"' <<<"$response" >/dev/null || return 1
     jq -c '.data.issues[] | {kind:"jira",id:.key,updated:.fields.updated,text:.fields.summary}' <<<"$response" >>"$tmp/other"
@@ -147,12 +180,19 @@ fetch_prs() {
   if [[ -n "${ONCALL_WATCH_FIXTURES:-}" ]]; then response=$(cat "$ONCALL_WATCH_FIXTURES/prs.json") || return 1
   else
     token=$(gh auth token -h github.com -u saje-liese_ddog) || return 1
-    response=$(GH_TOKEN="$token" gh search prs --review-requested=@me --state=open --limit 1000 --json number,repository,title,updatedAt,url) || return 1
+    # Only cloud-inventory PRs can be in IH review scope; path scope is checked per PR by the orchestrator.
+    response=$(GH_TOKEN="$token" gh search prs --repo ddoghq/cloud-inventory --review-requested=@me --state=open --limit 1000 --json number,repository,title,updatedAt,url) || return 1
   fi
   jq -e 'type == "array" and length < 1000' <<<"$response" >/dev/null || return 1
   jq -c '.[] | {kind:"pr",id:(.repository.nameWithOwner + "#" + (.number|tostring)),updated:.updatedAt,text:.title,url:.url}' <<<"$response" >>"$tmp/other"
 }
 registry_row() { awk -F '\t' -v id="$1" '$1 == id {print; exit}' "$items"; }
+set_latest() {
+  local id=$1 line=$2
+  (( dry )) && return 0
+  touch "$latest" || return 1
+  { awk -F '\t' -v id="$id" '$1 != id' "$latest"; printf '%s\t%s\n' "$id" "$line"; } >"$state/.latest.$$.tmp" && mv "$state/.latest.$$.tmp" "$latest"
+}
 set_seen() {
   local id=$1 seen=$2
   awk -F '\t' -v OFS='\t' -v id="$id" -v seen="$seen" '$1 == id {$4=seen} {print}' "$items" >"$state/.items.$$.tmp" && mv "$state/.items.$$.tmp" "$items"
@@ -161,6 +201,8 @@ emit() { jq -r '"new " + .kind + " " + .id + " " + (if .kind == "slack" then .ch
 append_event() {
   local event=$1 eid
   eid=$(jq -r '.eid' <<<"$event")
+  if [[ -s "$ignored" ]] && jq -e '.kind == "slack" or .kind == "jira" or .kind == "pr"' <<<"$event" >/dev/null \
+    && grep -Fxq -- "$(jq -r '.id' <<<"$event")" "$ignored"; then return 0; fi
   if [[ -s "$events" ]] && jq -e --arg id "$eid" 'select(.eid == $id)' "$events" >/dev/null; then return 0; fi
   if (( dry )); then printf '%s\n' "$event" >>"$tmp/dry-events"; else printf '%s\n' "$event" >>"$events"; fi
 }
@@ -175,7 +217,8 @@ worker_state_uncached() {
   if info=$(hc get "$target" --json </dev/null 2>/dev/null); then
     if jq -e '.state == "live" and .foreground.name == "omp"' <<<"$info" >/dev/null; then echo live; return; fi
     terminal_status=$(terminal_state "$target" "$info")
-    case "$terminal_status" in shell|ended) echo ended;; *) echo unreachable;; esac
+    # remote-task.sh runs omp under a bash wrapper, which reads as occupied: still a live worker.
+    case "$terminal_status" in shell|ended) echo ended;; occupied) echo live;; *) echo unreachable;; esac
     return
   fi
   if [[ "$target" == */* ]] && ! hc exec --on "${target%%/*}" --timeout 30 true </dev/null >/dev/null 2>&1; then echo unreachable; return; fi
@@ -215,9 +258,12 @@ status_scan() {
       while IFS= read -r line; do
         number=$((number + 1))
         case "$line" in
-          *started*|*plan:*|*update:*|*blocked:*|*done:*)
+          *blocked:*|*done:*)
+            set_latest "$id" "$line" || return 1
             event=$(jq -nc --arg id "$id" --arg target "$target" --arg key "$key" --arg line "$line" --arg n "$number" '{kind:"status",id:$id,target:$target,text:$line,eid:("status:"+$key+":"+$n)}')
-            append_event "$event" || return 1;;
+            append_event "$event" || return 1
+            (( dry )) || "$here/notify.sh" --state-dir "$state" --key "status:$key:$number" "Oncall: $id needs you" "${line:0:200}";;
+          *started*|*plan:*|*update:*) set_latest "$id" "$line" || return 1;;
         esac
       done < <(printf '%s\n' "$content" | tail -n +"$((handled + 1))")
       if (( ! dry )); then
@@ -235,10 +281,104 @@ status_scan() {
   done <"$items"
 }
 
-pending_event() {
-  local event id kind row target status seen
+note_stamp() { stat -L -c '%Y %s %i' -- "$note" 2>/dev/null || stat -L -f '%m %z %i' -- "$note" 2>/dev/null; }
+# A note problem must not stop Slack, Jira and PR watching; each wakes the orchestrator once per path.
+note_problem() {
+  append_event "$(jq -nc --arg w "$1" --arg p "$note" '{kind:"note",id:$w,text:$p,eid:("note:"+$w+":"+$p)}')"
+}
+# A read that failed: a rename and quick restore can fail one, so only the same failure on the next
+# cycle reports the note unreadable.
+note_unreadable() {
+  [[ -f "$note" ]] || { note_problem missing; return; }
+  if [[ -f "$tmp/note-failed" ]]; then note_problem unreadable; else : >"$tmp/note-failed"; fi
+}
+# The note's stamp when this cycle last read it whole; empty while its answers are held.
+note_seen=''
+note_scan() {
+  note_seen=''
+  [[ -n "$note" ]] || return 0
+  local before after parsed key mark item reply print changed prior same rev event store=$state/note-replies.json doc='{}' next current='{}'
+  # Not a regular file (moved, or a directory or FIFO) counts as missing.
+  [[ -f "$note" ]] || { note_problem missing; return; }
+  before=$(note_stamp) || { note_unreadable; return; }
+  # Wait until the note has been still for two minutes, so a half-typed answer is not acted on.
+  (( $(date +%s) - ${before%% *} >= 120 )) || return 0
+  parsed=$(awk '
+    function flush() { if (key != "") { gsub(/\037/, " ", item); gsub(/\037/, " ", reply); printf "%s\037%s\037%s\037%s\n", key, mark, item, reply }; key = "" }
+    { sub(/\r$/, "") }
+    # ATX headings have one to six hashes; "####### x" is answer text.
+    /^ ? ? ?#+([ \t]|$)/ && !/^ ? ? ?#######/ { flush(); section = ($0 ~ /^## Needs you[ \t]*$/); next }
+    !section { next }
+    # A callout (the Done and Decisions blocks) or a rule also ends the section.
+    /^>[ \t]*\[!/ || /^---+[ \t]*$/ { flush(); section = 0; next }
+    # Every top-level task ends the item above it; only tagged ones collect an answer.
+    /^[-*+][ \t]+\[.\]([ \t]|$)/ {
+      flush()
+      if ($0 !~ /\^ny-[A-Za-z0-9-]+[ \t]*$/) next
+      match($0, /\[.\]/); mark = substr($0, RSTART + 1, 1); item = substr($0, RSTART + RLENGTH)
+      key = $0; sub(/.*\^/, "", key); sub(/[ \t]+$/, "", key)
+      sub(/^[ \t]+/, "", item); sub(/[ \t]*\^ny-[A-Za-z0-9-]+[ \t]*$/, "", item); reply = ""; next
+    }
+    key != "" {
+      line = $0; sub(/^[ \t]+/, "", line); sub(/^[-*+]([ \t]+|$)/, "", line); sub(/^\[.\]([ \t]+|$)/, "", line); sub(/[ \t]+$/, "", line)
+      if (line != "" && index(line, "🤖") != 1) reply = reply (reply == "" ? "" : " / ") line
+    }
+    END { flush() }' "$note") || { note_unreadable; return; }
+  after=$(note_stamp) || { note_unreadable; return; }
+  rm -f "$tmp/note-failed"
+  # Obsidian saved while the note was being read: try again next cycle.
+  [[ "$after" == "$before" ]] || return 0
+  if [[ -f "$store" ]]; then
+    # r must print as a plain integer, since Bash adds to it on the next change.
+    doc=$(jq -sce 'if length == 1 and (.[0] | type == "object" and all(.[];
+        type == "object" and has("p") and has("r") and (.p == null or (.p | type) == "string")
+        and (.r | type) == "number" and (.r | tostring | test("^[0-9]+$"))))
+      then .[0] else error("invalid reply state") end' "$store") || return 1
+  fi
+  # Items missing from the note keep their revision, so one restored later gets new event IDs.
+  next=$(jq -c 'map_values(.p = null)' <<<"$doc") || return 1
+  # A unit separator, not a tab, so an empty field does not shift the others.
+  while IFS=$'\x1f' read -r key mark item reply; do
+    [[ -n "$key" ]] || continue
+    print="$mark"$'\x1f'"$reply" changed=1
+    prior=$(jq -c --arg k "$key" '.[$k] // empty' <<<"$doc") || return 1
+    if [[ -z "$prior" ]]; then
+      rev=0
+      # A new open item gets one desktop alert, so Saje needn't watch the note for it.
+      if [[ "$mark" == '!' ]] && (( ! dry )); then
+        "$here/notify.sh" --state-dir "$state" --key "ny:$key" 'Oncall: needs you' "${item:0:200}" || return 1
+      fi
+    else
+      IFS=$'\t' read -r same rev < <(jq -r --arg p "$print" '[.p == $p, .r] | @tsv' <<<"$prior") || return 1
+      if [[ "$same" == true ]]; then changed=0; else rev=$((rev + 1)); fi
+    fi
+    next=$(jq -c --arg k "$key" --arg p "$print" --argjson r "$rev" '.[$k] = {p: $p, r: $r}' <<<"$next") || return 1
+    # An unanswered open item is what the orchestrator writes; only Saje's answers and ticks wake it.
+    [[ "$mark" != '!' || -n "$reply" ]] || continue
+    # Each change of an item gets a new revision, so an answer changed back to an earlier one still wakes.
+    event=$(jq -nc --arg k "$key" --arg m "$mark" --arg i "$item" --arg r "$reply" --argjson n "$rev" \
+      '{kind:"reply",id:$k,mark:$m,item:$i,text:$r,eid:("reply:"+$k+":"+($n|tostring))}') || return 1
+    current=$(jq -c --arg k "$key" --argjson e "$event" '.[$k] = $e.eid' <<<"$current") || return 1
+    (( changed )) || continue
+    append_event "$event" || return 1
+  done <<<"$parsed"
+  (( dry )) && return 0
+  # Saje changed, cleared or removed an answer that is still queued: it is withdrawn, so acknowledge it.
+  jq -r --argjson cur "$current" --rawfile acks "$acked" \
+    '($acks | split("\n")) as $done | select(.kind == "reply" and $cur[.id] != .eid and (.eid as $e | $done | index($e) | not)) | .eid' \
+    "$events" >>"$acked" || return 1
+  printf '%s\n' "$next" >"$state/.replies.$$.tmp" && mv "$state/.replies.$$.tmp" "$store" || return 1
+  note_seen=$after
+}
+# Print every pending event the orchestrator can act on now (held activity stays queued).
+pending_events() {
+  local event id kind row target status seen replies=1
+  # Answers wait unless this cycle read the note whole and it has not changed since (status reads
+  # can take minutes), so an edited or withdrawn answer never wakes the orchestrator.
+  [[ -z "$note" ]] || { [[ -n "$note_seen" && $(note_stamp) == "$note_seen" ]] || replies=0; }
   while IFS= read -r event; do
     kind=$(jq -r '.kind' <<<"$event")
+    [[ "$kind" != reply ]] || (( replies )) || continue
     if [[ "$kind" == slack || "$kind" == jira || "$kind" == pr ]]; then
       id=$(jq -r '.id' <<<"$event"); row=$(registry_row "$id")
       if [[ -n "$row" ]]; then
@@ -246,7 +386,7 @@ pending_event() {
         if [[ "$target" != handoff && $(worker_state "$target") == unreachable ]]; then continue; fi
       fi
     fi
-    printf '%s\n' "$event"; return
+    printf '%s\n' "$event"
   done < <(jq -c --rawfile acks "$acked" '($acks | split("\n")) as $done | select(.eid as $id | ($done | index($id) | not))' "$events")
 }
 deliver_pending() {
@@ -268,9 +408,10 @@ deliver_pending() {
     if [[ -z "${seen:-}" ]] || awk -v t="$ts" -v s="$seen" 'BEGIN {exit !(t > s)}'; then set_seen "$id" "$ts" || return 1; fi
     jq -r '.eid' <<<"$event" >>"$acked" || return 1
   done < <(jq -c --arg acks "$acks" '($acks | split("\n")) as $done | select(.eid as $id | ($done | index($id) | not))' "$events")
-  event=$(pending_event) || return 1
-  [[ -z "$event" ]] || { emit "$event"; return 2; }
-  return 0
+  pending_events >"$tmp/pending" || return 1
+  [[ -s "$tmp/pending" ]] || return 0
+  while IFS= read -r event; do emit "$event"; done <"$tmp/pending"
+  return 2
 }
 
 mkdir -p "$tmp/worker-cache" || exit 1
@@ -292,6 +433,9 @@ while :; do
   # before its wrap event is queued. Events are persisted before the snapshot.
   window=${ONCALL_STATE_DIR:-$(dirname "$state")}/window.json
   confirmed=$state/confirmed-roles.json
+  # While IH is confirmed, every #cloud-accounts-support thread is ours, tagged or not.
+  ih_all=0
+  if [[ -f "$window" ]] && jq -e '.roles.ih.confirmed == true' "$window" >/dev/null 2>&1; then ih_all=1; fi
   if [[ -f "$window" ]]; then
     now=$(date +%s)
     previous='{}'
@@ -313,6 +457,7 @@ while :; do
     fi
   fi
   if (( ! dry )); then
+    note_scan || exit 1
     status_scan || exit 1
     touch "$state/heartbeat" || exit 1
     deliver_pending; result=$?
@@ -351,7 +496,7 @@ while :; do
     elif (( result != 0 )); then echo "Slack thread read failed: $id; cursor unchanged" >&2; exit 1
     fi
     row=$(registry_row "$id"); in_scope=yes
-    if [[ -z "$row" && "$channel" != C0A0P6WBZBP ]] && ! thread_in_scope; then in_scope=no; fi
+    if [[ -z "$row" && "$channel" != C0A0P6WBZBP ]] && (( ! ih_all )) && ! thread_in_scope; then in_scope=no; fi
     while IFS= read -r event; do
       ts=$(jq -r '.ts' <<<"$event"); eid=$(jq -r '.eid' <<<"$event")
       if ! grep -Fxq -- "Message TS: $ts" "$tmp/thread-messages"; then

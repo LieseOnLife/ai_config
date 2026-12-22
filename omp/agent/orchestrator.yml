@@ -1,5 +1,15 @@
 # The Oncall and project orchestrators load this overlay with
 # `omp --config ~/.omp/agent/orchestrator.yml` (installed at that path).
+# Orchestrators run on GPT-6.2 Sol at medium effort: routing and note upkeep need reliable
+# instruction following more than deep reasoning, Sol medium costs about half of Opus high,
+# and its 272K window clears the 120K rollover. Sol and Gemini reviews agreed (2026-12-21).
+# All roles are listed so a whole-map overlay keeps the side-channel models.
+modelRoles:
+  default: ai-gw-openai/openai/gpt-6.2-sol:medium
+  slow: ai-gw-openai/openai/gpt-6.2-sol:high
+  tiny: local/qwen2.5-1.5b
+  smol: ai-gw-logical/glm-5-3-flash:low
+  vision: ai-gw-google/gemini-4-neon:medium
 compaction:
   thresholdTokens: 120000
   experimentalContextManagement: true
