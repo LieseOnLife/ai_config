@@ -74,8 +74,9 @@ jq -e 'select(.id == "CLOUDA-101")' "$tmp/ignore-state/events.jsonl" >/dev/null 
 mapfile -t ignore_eids < <(jq -r '.eid' "$tmp/ignore-state/events.jsonl" | head -n 2)
 if bash "$here/watch.sh" --state-dir "$tmp/ignore-state" --ack "${ignore_eids[0]}" --ack wrong 2>/dev/null; then fail 'partly bad batch acknowledged'; fi
 [[ ! -s "$tmp/ignore-state/acked.txt" ]] || fail 'bad batch acknowledged some events'
-bash "$here/watch.sh" --state-dir "$tmp/ignore-state" --ack "${ignore_eids[0]}" --ack "${ignore_eids[1]}" || fail 'batch acknowledgement'
-[[ $(wc -l <"$tmp/ignore-state/acked.txt" | tr -d ' ') == 2 ]] || fail 'batch acknowledgement incomplete'
+bash "$here/watch.sh" --state-dir "$tmp/ignore-state" --ack "${ignore_eids[0]}" --ignore CLOUDA-102 --ack "${ignore_eids[1]}" || fail 'batch acknowledgement'
+[[ $(wc -l <"$tmp/ignore-state/acked.txt" | tr -d ' ') == 2 ]] || fail 'acknowledgement dropped beside --ignore'
+grep -Fxq CLOUDA-102 "$tmp/ignore-state/ignore.txt" || fail 'ignore dropped beside --ack'
 # One wake reports the whole pending batch.
 first=$(bash "$here/watch.sh" --state-dir "$tmp/state" --once) || fail 'watch cycle'
 [[ "${first%%$'\n'*}" == 'new slack 1797431401.000001 C08MPTABY23' ]] || fail 'first event'

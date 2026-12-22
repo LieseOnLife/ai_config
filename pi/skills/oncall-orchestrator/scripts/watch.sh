@@ -70,7 +70,7 @@ if (( ${#ignore_ids[@]} )); then
   for ignore_id in "${ignore_ids[@]}"; do
     grep -Fxq -- "$ignore_id" "$ignored" || printf '%s\n' "$ignore_id" >>"$ignored"
   done
-  exit 0
+  (( ${#ack_ids[@]} )) || exit 0
 fi
 if (( ${#ack_ids[@]} )); then
   (( dry == 0 )) || { echo '--ack cannot be combined with --dry-run' >&2; exit 2; }
