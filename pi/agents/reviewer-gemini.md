@@ -2,7 +2,7 @@
 name: reviewer-gemini
 description: Read-only code and design reviewer pinned to Gemini 4 Neon. Use for the Google seat of a human-lane review panel, when the code was written by an Anthropic or OpenAI model.
 tools: read, grep, find, ls, bash
-model: ai-gw-google/gemini-4-neon
+model: ai-gw-google/google-aidevx-gemini-4-neon
 thinking: high
 systemPromptMode: append
 inheritProjectContext: false

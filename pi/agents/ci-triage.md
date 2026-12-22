@@ -2,7 +2,7 @@
 name: ci-triage
 description: Triage failed CI checks on one PR after pr-ci-wait.sh exits 1. Reads the failing logs, re-runs flaky or infra failures once, and reports which failures are real. Never edits code, pushes, or comments.
 tools: read, grep, find, ls, bash
-model: ai-gw-openai/openai/gpt-6.1-terra
+model: ai-gw-openai/gpt-6.1-terra
 thinking: medium
 systemPromptMode: append
 inheritProjectContext: false

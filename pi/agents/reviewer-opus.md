@@ -2,7 +2,7 @@
 name: reviewer-opus
 description: Read-only code and design reviewer pinned to Claude Opus. Use for the Anthropic seat of a human-lane review panel, when the code was written by an OpenAI or Google model.
 tools: read, grep, find, ls, bash
-model: pgw-anthropic/claude-opus-5-6
+model: ai-gw-anthropic-200k/claude-opus-5-6
 thinking: high
 systemPromptMode: append
 inheritProjectContext: false

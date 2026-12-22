@@ -2,7 +2,7 @@
 name: reviewer-sol
 description: Read-only code and design reviewer pinned to GPT-6.1 Sol. Use for the OpenAI seat of a human-lane review panel, when the code was written by an Anthropic or Google model.
 tools: read, grep, find, ls, bash
-model: ai-gw-openai/openai/gpt-6.2-sol
+model: ai-gw-openai/gpt-6.2-sol
 thinking: high
 systemPromptMode: append
 inheritProjectContext: false

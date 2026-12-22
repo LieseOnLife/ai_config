@@ -11,14 +11,14 @@ The Datadog AI Gateway adds OpenAI's releases days or weeks after OpenAI ships t
 
 ## 1. Work out each pin's target
 
-- **Served:** `~/.pi/agent/skills/gpt-upgrade/scripts/gateway-gpt.sh` prints `<version> <variant> <id>`, newest first (`6.2 sol openai/gpt-6.2-sol`). It lists only plain release variants, which is all a pin ever uses. Exit 1 means no token, no gateway, or an empty or unreadable catalog: park this with `ddtool auth login` as the fix.
+- **Served:** `~/.pi/agent/skills/gpt-upgrade/scripts/gateway-gpt.sh` prints `<version> <variant> <id>`, newest first (`6.2 sol openai/gpt-6.2-sol`), from the **public** AI Gateway's `oai-codex` catalog, the route `ai-gw-openai` uses (`~/.pi/agent/public-gateway.json`). It lists only plain release variants, which is all a pin ever uses. Exit 1 means no key, no gateway, or an empty or unreadable catalog: park this with `dd-auth` (or `ddtool auth login`) as the fix.
 - **Pinned:** on the laptop, `rg -n 'gpt-[0-9]' ~/.omp/agent/config.yml ~/.omp/agent/agents ~/.omp/agent/AGENTS.md ~/.pi/agent/agents ~/.pi/agent/AGENTS.md ~/.pi/agent/skills/swarm ~/.pi/agent/skills/delegation ~/.claude/CLAUDE.md ~/.claude/skills/swarm ~/.codex/AGENTS.md ~/.config/zed/settings.json`; on a workspace, the same minus the `.claude`, `.codex` and `.config/zed` paths. Codex's `model` in `~/.codex/config.toml` is a bare OpenAI id that Codex sends to OpenAI directly, so it isn't compared with the gateway list; step 4 handles it.
 
 For every pin, pick its target:
 1. **Its variant's newest served version** (`gpt-6.1-sol` → `gpt-6.2-sol`; a later 6.2 Terra moves `gpt-6.1-terra` even though Sol is already on 6.2). Keep the thinking suffix (`:high`, `:max`) and the provider prefix.
-2. **Its variant is gone from the gateway** (GPT-6 Astra was retired): the newest served Sol. Record it under **Decisions I made**.
+2. **Its variant is gone from the gateway**: the newest served Sol. Record it under **Decisions I made**.
 
-**Public-gateway pins** (`pgw-openai/…`, e.g. `pgw-openai/gpt-6.3-astra`) are models the internal gateway doesn't serve. `gateway-gpt.sh` never lists them, so rule 2 doesn't apply: leave them alone unless the internal gateway starts serving the same id (then move the pin to `ai-gw-openai/openai/<id>` and say so under **Decisions I made**).
+Pins are `ai-gw-openai/<bare id>` (`ai-gw-openai/gpt-6.2-sol`, no `openai/`): on the public route the model ids are bare.
 
 Work is due when any pin's target differs from the pin, **on any machine that's up**: the laptop plus each workspace `workspaces list` shows as anything but `PAUSED` (a running one shows `PROVISIONED`); reach one with `ssh workspace-<name>`. A workspace that was paused during the last pass still has the old pins, so always run the `rg` on each one. Nothing due anywhere: report `GPT pins current (newest on gateway: <id>)` and stop. Otherwise check that no open ai_config PR already does this (`gh pr list -R LieseOnLife/ai_config --state open`), then go on.
 
@@ -33,9 +33,9 @@ jq --arg id 'openai/gpt-6.2-sol' '.providers["ai-gw-openai"].models |= (if any(.
 r=$("$B" --json); printf '%s\n' "$r" | jq -c '{exitCode, added, removed}'
 ```
 
-The plain `refresh-models.mjs` run fills in the curated fields (name, context window, token limits) and drops models the gateway stopped serving. omp reads the same file through its `pi-models.ts` extension. Don't use `all` or a preset: they rewrite the whole selection. **If `exitCode` isn't `0`, or the new id has no `name` afterwards** (`jq '.providers["ai-gw-openai"].models[] | select(.id == "openai/gpt-6.2-sol") | .name' "$M"`), put the backup back and stop on that machine.
+The plain `refresh-models.mjs` run fills in the curated fields (name, context window, token limits), renames the id to its bare public-route form (`gpt-6.2-sol`) and drops models the gateway stopped serving. omp reads the same file through its `pi-models.ts` extension. Don't use `all` or a preset: they rewrite the whole selection. **Run it only with `PI_PUBLIC_GATEWAY_CONFIG` set** (`~/.zshenv` exports it; check with `echo "$PI_PUBLIC_GATEWAY_CONFIG"`): without it the refresh moves every provider back to the internal gateway and the bare-id pins stop resolving. **If `exitCode` isn't `0`** run it once more (a failed public catalog fetch exits 1 without writing); still not `0`, or the new id has no `name` afterwards (`jq '.providers["ai-gw-openai"].models[] | select(.id == "gpt-6.2-sol") | .name' "$M"`), put the backup back and stop on that machine.
 
-Then check that each new model answers there: `omp -p --no-session --model ai-gw-openai/<id> "Reply with exactly: OK"` prints `OK`. A model that doesn't answer is not a target: put the backup back and redo step 1 without it.
+Then check that each new model answers there: `omp -p --no-session --model ai-gw-openai/<bare id> "Reply with exactly: OK"` prints `OK`. A model that doesn't answer is not a target: put the backup back and redo step 1 without it.
 
 ## 3. Move the pins and defaults
 

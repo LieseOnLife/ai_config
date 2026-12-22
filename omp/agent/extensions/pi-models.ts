@@ -135,6 +135,8 @@ export default function piModels(pi: ExtensionAPI) {
 			pi.registerProvider(name, {
 				...config,
 				headers,
+				// On non-Anthropic URLs omp defaults replayUnsignedThinking to true, which the gateway rejects.
+				models: models.map(m => ({ ...m, compat: { replayUnsignedThinking: false, ...m.compat } })),
 				stream: (model, context, options) => {
 					const anthropicOptions = options as AnthropicOptions | undefined;
 					const mergedBetas =
