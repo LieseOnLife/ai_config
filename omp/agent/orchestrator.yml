@@ -5,11 +5,11 @@
 # and its 272K window clears the 120K rollover. Sol and Gemini reviews agreed (2026-12-21).
 # All roles are listed so a whole-map overlay keeps the side-channel models.
 modelRoles:
-  default: ai-gw-openai/openai/gpt-6.2-sol:medium
-  slow: ai-gw-openai/openai/gpt-6.2-sol:high
+  default: ai-gw-openai/gpt-6.2-sol:medium
+  slow: ai-gw-openai/gpt-6.2-sol:high
   tiny: local/qwen2.5-1.5b
   smol: ai-gw-logical/glm-5-3-flash:low
-  vision: ai-gw-google/gemini-4-neon:medium
+  vision: ai-gw-google/google-aidevx-gemini-4-neon:medium
 compaction:
   thresholdTokens: 120000
   experimentalContextManagement: true

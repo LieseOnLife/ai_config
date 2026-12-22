@@ -1,7 +1,7 @@
 ---
 name: slack-scribe
 description: Records significant Slack conversations for a date range as 💬 Obsidian meeting notes (verbatim transcript, summary, action items, linked people/projects/topics/meetings). Dispatched by /morning; give it a date range and an optional candidate list.
-model: ai-gw-anthropic-1m/anthropic/claude-opus-5-5
+model: ai-gw-anthropic-1m/claude-opus-5-6
 thinking: medium
 ---
 

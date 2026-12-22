@@ -2,7 +2,7 @@
 name: bzl
 description: THE ONLY agent permitted to run Bazel in dd-source. Owns scoped bzl gazelle/snapshot/build/test/query/run on explicitly named targets only — never repo-wide. Bazel holds a single-command lock per output base, so all Bazel work is serialized through this one agent. Never spawn more than one at a time.
 tools: read, grep, glob, bash
-model: ai-gw-openai/openai/gpt-6.1-terra
+model: ai-gw-openai/gpt-6.1-terra
 thinking: low
 ---
 
