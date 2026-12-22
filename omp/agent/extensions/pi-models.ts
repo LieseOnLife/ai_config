@@ -61,8 +61,9 @@ const DEFAULT_ON: Record<string, true> = { low: true, medium: true, high: true }
 const GOOGLE_EFFORTS = ["minimal", "low", "medium", "high", "xhigh"];
 
 /** Gemini 3+ rejects thinkingBudget; omp sends thinkingLevel only for `google-level` models. */
-function googleLevelThinking(model: PiModel) {
-	if (!model.reasoning || model.thinking) return model.thinking;
+function googleLevelThinking(model: PiModel, bareId: string) {
+	// Gemini 1.x/2.x take thinkingBudget and reject thinkingLevel.
+	if (!model.reasoning || model.thinking || /^gemini-[12]\./.test(bareId)) return model.thinking;
 	const map = model.thinkingLevelMap ?? {};
 	const efforts = GOOGLE_EFFORTS.filter(level => (level in map ? map[level] !== null : DEFAULT_ON[level] === true));
 	return { mode: "google-level", efforts };
@@ -74,28 +75,30 @@ function googleLevelThinking(model: PiModel) {
  * `google-generative-ai` transport sends the same request body to
  * `${baseUrl}/models/${id}:streamGenerateContent`, so split each
  * `<prefix>/models/<name>` id into a baseUrl suffix and a bare model id.
+ * The baseUrl is provider-wide, so this only rewrites a provider whose models
+ * all share one Vertex prefix; anything else is registered unchanged.
  */
-function adaptVertexGateway(config: ProviderConfig): ProviderConfig {
+function adaptVertexGateway(name: string, config: ProviderConfig): ProviderConfig {
 	const baseUrl = config.baseUrl?.trim().replace(/\/+$/, "");
-	if (!baseUrl || !config.models) return config;
+	if (!baseUrl || !config.models?.length) return config;
 	const providerIsVertex = config.api === "google-vertex";
-	let prefix: string | undefined;
-	const models = config.models.map(model => {
-		const isVertex = model.api ? model.api === "google-vertex" : providerIsVertex;
-		const match = isVertex ? /^(.*)\/models\/([^/]+)$/.exec(model.id) : null;
-		if (!match) return model;
-		if (prefix !== undefined && prefix !== match[1]) {
-			throw new Error(`pi-models: mixed Vertex model prefixes in one provider (${prefix}, ${match[1]})`);
-		}
-		prefix = match[1];
-		return { ...model, id: match[2], api: "google-generative-ai", thinking: googleLevelThinking(model) };
-	});
-	if (prefix === undefined) return config;
+	const matches = config.models.map(model =>
+		(model.api ?? config.api) === "google-vertex" ? /^(.*)\/models\/([^/]+)$/.exec(model.id) : null,
+	);
+	if (matches.every(match => !match)) return config;
+	const prefix = matches[0]?.[1];
+	if (!prefix || matches.some(match => match?.[1] !== prefix)) {
+		console.warn(`pi-models: ${name} mixes Vertex prefixes or non-Vertex models; registered unchanged`);
+		return config;
+	}
 	return {
 		...config,
 		api: providerIsVertex ? "google-generative-ai" : config.api,
 		baseUrl: `${baseUrl}/${prefix}`,
-		models,
+		models: config.models.map((model, i) => {
+			const bareId = matches[i]![2];
+			return { ...model, id: bareId, api: "google-generative-ai", thinking: googleLevelThinking(model, bareId) };
+		}),
 	};
 }
 
@@ -119,7 +122,7 @@ export default function piModels(pi: ExtensionAPI) {
 	}
 	const { providers = {} } = JSON.parse(raw) as PiModelsFile;
 	for (const [name, piConfig] of Object.entries(providers)) {
-		const config = adaptVertexGateway(piConfig);
+		const config = adaptVertexGateway(name, piConfig);
 		// omp's registerProvider omits `auth`, so anthropic-messages providers default to
 		// isOAuth=true and send Claude Code OAuth betas AI Gateway rejects with 400.
 		const models = config.models ?? [];
