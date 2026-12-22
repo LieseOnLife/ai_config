@@ -13,6 +13,7 @@
 # from the workspace copy; deletions there never reach the laptop. When both sides changed a
 # note, the newer copy wins and the other is kept for 14 days in the backups folder of
 # ~/.local/state/vault-ws-sync/ on whichever machine lost it. The captures note is laptop-authoritative.
+# Each good push leaves its start time in the copy's .synced-at: every edit older than that has arrived.
 
 set -uo pipefail
 
@@ -124,6 +125,7 @@ while read -r name; do
     --backup --backup-dir="$STATE/backups/$stamp/$name" \
     "$host:$REMOTE_VAULT/" "$VAULT/" </dev/null >"$STATE/pull.out"
   pull_rc=$?
+  push_began=$(date +%s)
   rsync -a --update --itemize-changes -e "$ssh_cmd" --exclude='/Topics/🎣 Captures.md' "${filters[@]}" \
     --backup --backup-dir="$remote_home/.local/state/vault-ws-sync/backups/$stamp" \
     "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >"$STATE/push.out"
@@ -136,6 +138,9 @@ while read -r name; do
       "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >>"$STATE/push.out"
     capture_push_rc=$?
     (( push_rc == 0 )) && push_rc=$capture_push_rc
+  fi
+  if (( push_rc == 0 )); then
+    $ssh_cmd "$host" "cd ~/$REMOTE_VAULT && echo $push_began >.synced-at.tmp && mv .synced-at.tmp .synced-at" </dev/null || push_rc=$?
   fi
   pulled=$(grep -c '^>f' "$STATE/pull.out")
   pushed=$(grep -c '^<f' "$STATE/push.out")

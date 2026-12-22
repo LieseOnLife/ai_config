@@ -18,8 +18,8 @@
 #   ledger.sh wait <project> [--who <name>] [--every <s>] [--quiet <s>]
 #       check the note's modified time every 60 s; once it holds an unhandled answer and has been
 #       unchanged for 120 s (she's done typing), print `answers` and exit 0. Costs no tokens.
-#       On a workspace it's 480 s: the vault sync brings her edits every 5 minutes with their
-#       laptop times, so a half-typed answer looks quiet there until the next pass.
+#       A workspace counts the 120 s up to the start of the last vault sync pass, not to now: her
+#       later edits, or a 🤔, may still be on the laptop.
 #   ledger.sh answer [--at <time>] <project> <id> keep|change <via> [<answer>]
 #       record an answer she gave somewhere else (chat, whats-up) under its flag
 #
@@ -213,8 +213,10 @@ answered() {
       if (/^## /) { $in = /^## 🧭 Decisions/; next }
       next unless $in;
       if (/^- \[(.)\] /) { push @items, { box => $1, line => $_, kids => [] }; next }
-      # A bullet with nothing after it is an answer still to be typed.
-      push @{ $items[-1]{kids} }, $_ if @items && /^(\t|  )\s*(?!(?:[-*+]|\d+[.)])(?:\s+\[.\])?\s*$)\S/;
+      next unless @items && /^\s+(\S[^\r\n]*)/;
+      # List markers, a checkbox or a divider with no text are an answer still to be typed.
+      next if $1 =~ /^(?:(?:[-*+]|\d+[.)])\s+)*(?:[-*_\s]*|\[.\]\s*)$/;
+      push @{ $items[-1]{kids} }, $_;
     }
     for my $it (@items) {
       next unless $it->{box} =~ /^[wc]$/;
@@ -234,14 +236,19 @@ seen_file() {  # <ledger> <who> → the file that lists the ids this who has han
 # opt_who "$@" → WHO from a --who <name> at the front; sets NWHO to how many args it used
 opt_who() { WHO='' NWHO=0; if [[ "${1:-}" == --who ]]; then WHO=${2:-}; [[ -n "$WHO" ]] || die "--who needs a name"; NWHO=2; fi; }
 
-# changed <file> → "<modified time, to the nanosecond> <size>": two edits in one second still differ
-changed() { perl -MTime::HiRes=stat -e 'my @s = stat shift; printf "%.9f %d", @s ? @s[9, 7] : (0, 0)' "$1"; }
+# changed <file> → "<modified time> <size> <inode> <status time>", times to the nanosecond: two
+# edits in one second still differ, and so does a replaced file that kept its modified time
+changed() { perl -MTime::HiRes=stat -e 'my @s = stat shift; printf "%.9f %d %d %.9f", @s ? @s[9, 7, 1, 10] : (0) x 4' "$1"; }
 
-# The seconds a note must be unchanged before its answers count (see wait in the usage).
-[[ "$(uname -s)" == Darwin ]] && QUIET=120 || QUIET=480
+QUIET=120  # seconds a note must be unchanged before its answers count (see wait in the usage)
 
-# settled <what changed printed> <seconds> → true when that change is at least that old
-settled() { (( $(date +%s) - ${1%%[. ]*} >= $2 )); }
+# settled <what changed printed> <seconds> → true when that change is at least that old, as of now or,
+# in a workspace's copy of the vault, as of the pass vault-ws-sync.sh last recorded there
+settled() {
+  local now
+  now=$(cat "$VAULT/.synced-at" 2>/dev/null) || now=$(date +%s)
+  (( ${now:-0} - ${1%%[. ]*} >= 10#$2 ))
+}
 
 cmd=${1:-}
 shift || true
@@ -372,7 +379,7 @@ case "$cmd" in
         *) usage ;;
       esac
     done
-    [[ "$every$quiet" =~ ^[0-9]+$ ]] || die "--every and --quiet take whole seconds"
+    [[ "$every" =~ ^[0-9]+$ && "$quiet" =~ ^[0-9]+$ ]] || die "--every and --quiet take whole seconds"
     seen=$(seen_file "$LEDGER" "$WHO") last='' out=''
     # Only a change to the note makes it read it; the quiet window lets her finish typing. Before
     # exiting it reads again, so an answer handled meanwhile (by a chat turn) isn't acted on twice,

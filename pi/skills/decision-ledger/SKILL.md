@@ -86,7 +86,7 @@ While a flag of yours is open, keep a watcher running as a background job (a lon
 "$L" wait "<project note>" --who "🤖 <your role>"
 ```
 
-It reads only the note's modified time, once a minute, and costs no tokens. When the note holds an answer you haven't handled and has been unchanged for 2 minutes (she's done typing), it prints the answers and exits, which wakes you. On a workspace it waits for 8 quiet minutes instead, because her edits reach its vault copy only every 5. A swarm lead leaves out `--who`, to get every flag in the ledger, and leaves it out of `answers` and `handled` too: each `--who` keeps its own list of handled answers.
+It reads only the note's modified time, once a minute, and costs no tokens. When the note holds an answer you haven't handled and has been unchanged for 2 minutes (she's done typing), it prints the answers and exits, which wakes you. On a workspace the 2 minutes count up to the last vault sync pass (every 5 minutes while the laptop is awake), so an answer takes up to about 8 minutes to arrive. A swarm lead leaves out `--who`, to get every flag in the ledger, and leaves it out of `answers` and `handled` too: each `--who` keeps its own list of handled answers.
 
 On each answer:
 1. Act on it: `[w]` means carry on as you are; `[c]` means do what her answer says, and record any new call it leads you to as its own line.
