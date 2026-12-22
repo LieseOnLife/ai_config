@@ -326,9 +326,11 @@ touch "$note"
 [[ $(note_run) != *'new reply'* ]] || fail 'answer being edited woke the orchestrator'
 # Malformed reply state stops the watcher instead of resetting revisions.
 cp "$tmp/note-state/note-replies.json" "$tmp/replies.json"
-printf '%s\n' '{"ny-4":false}' >"$tmp/note-state/note-replies.json"
 touch -t 202601010000 "$note"
-if note_run >/dev/null 2>&1; then fail 'malformed reply state accepted'; fi
+for bad in '{"ny-4":false}' '{"ny-4":{"r":1}}' '{"ny-4":{"p":null,"r":1.0}}'; do
+  printf '%s\n' "$bad" >"$tmp/note-state/note-replies.json"
+  if note_run >/dev/null 2>&1; then fail "malformed reply state accepted: $bad"; fi
+done
 mv "$tmp/replies.json" "$tmp/note-state/note-replies.json"
 # A moved note wakes the orchestrator once, holds its answers and does not stop the watcher.
 mv "$note" "$note.moved"
@@ -338,4 +340,7 @@ note_run >/dev/null || fail 'missing note rescan'
 [[ $(jq -c 'select(.kind == "note")' "$tmp/note-state/events.jsonl" | wc -l | tr -d ' ') == 1 ]] || fail 'missing note not reported once'
 note_run --note "$tmp/never.md" >/dev/null || fail 'missing --note stopped the watcher'
 [[ $(jq -r 'select(.kind == "note") | .text' "$tmp/note-state/events.jsonl" | tail -1) == "$tmp/never.md" ]] || fail 'missing --note not reported'
+mkdir "$tmp/dir.md"
+note_run --note "$tmp/dir.md" >/dev/null || fail 'directory --note stopped the watcher'
+[[ $(jq -r 'select(.kind == "note") | .id + "|" + .text' "$tmp/note-state/events.jsonl" | tail -1) == "missing|$tmp/dir.md" ]] || fail 'directory --note not reported missing'
 printf '%s\n' 'PASS: paging, top-level metadata, IH support scope, ignore list, batch wake and ack, safe routing, held queue, status wake/notify, ended/replacement status, shell safety, heartbeat, overlap and half-open boundaries, note answers'

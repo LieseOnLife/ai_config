@@ -282,18 +282,25 @@ status_scan() {
 }
 
 note_stamp() { stat -L -c '%Y %s %i' -- "$note" 2>/dev/null || stat -L -f '%m %z %i' -- "$note" 2>/dev/null; }
-# A moved or renamed note must not stop Slack, Jira and PR watching; wake the orchestrator once per path.
-# Fails when the note is still there, so a real read error still stops the watcher.
-note_gone() {
-  [[ -f "$note" ]] && return 1
-  append_event "$(jq -nc --arg p "$note" '{kind:"note",id:"missing",text:$p,eid:("note:missing:"+$p)}')"
+# A note problem must not stop Slack, Jira and PR watching; each wakes the orchestrator once per path.
+note_problem() {
+  append_event "$(jq -nc --arg w "$1" --arg p "$note" '{kind:"note",id:$w,text:$p,eid:("note:"+$w+":"+$p)}')"
 }
-note_valid=0
+# A read that failed: a rename and quick restore can fail one, so only the same failure on the next
+# cycle reports the note unreadable.
+note_unreadable() {
+  [[ -f "$note" ]] || { note_problem missing; return; }
+  if [[ -f "$tmp/note-failed" ]]; then note_problem unreadable; else : >"$tmp/note-failed"; fi
+}
+# The note's stamp when this cycle last read it whole; empty while its answers are held.
+note_seen=''
 note_scan() {
-  note_valid=0
-  [[ -n "$note" ]] || { note_valid=1; return 0; }
+  note_seen=''
+  [[ -n "$note" ]] || return 0
   local before after parsed key mark item reply print changed prior same rev event store=$state/note-replies.json doc='{}' next current='{}'
-  before=$(note_stamp) || { note_gone || return 1; return 0; }
+  # Not a regular file (moved, or a directory or FIFO) counts as missing.
+  [[ -f "$note" ]] || { note_problem missing; return; }
+  before=$(note_stamp) || { note_unreadable; return; }
   # Wait until the note has been still for two minutes, so a half-typed answer is not acted on.
   (( $(date +%s) - ${before%% *} >= 120 )) || return 0
   parsed=$(awk '
@@ -316,13 +323,16 @@ note_scan() {
       line = $0; sub(/^[ \t]+/, "", line); sub(/^[-*+]([ \t]+|$)/, "", line); sub(/^\[.\]([ \t]+|$)/, "", line); sub(/[ \t]+$/, "", line)
       if (line != "" && index(line, "🤖") != 1) reply = reply (reply == "" ? "" : " / ") line
     }
-    END { flush() }' "$note") || { note_gone || return 1; return 0; }
-  after=$(note_stamp) || { note_gone || return 1; return 0; }
+    END { flush() }' "$note") || { note_unreadable; return; }
+  after=$(note_stamp) || { note_unreadable; return; }
+  rm -f "$tmp/note-failed"
   # Obsidian saved while the note was being read: try again next cycle.
   [[ "$after" == "$before" ]] || return 0
   if [[ -f "$store" ]]; then
+    # r must print as a plain integer, since Bash adds to it on the next change.
     doc=$(jq -sce 'if length == 1 and (.[0] | type == "object" and all(.[];
-        type == "object" and (.p == null or (.p | type) == "string") and (.r | type) == "number" and .r >= 0 and .r == (.r | floor)))
+        type == "object" and has("p") and has("r") and (.p == null or (.p | type) == "string")
+        and (.r | type) == "number" and (.r | tostring | test("^[0-9]+$"))))
       then .[0] else error("invalid reply state") end' "$store") || return 1
   fi
   # Items missing from the note keep their revision, so one restored later gets new event IDs.
@@ -358,15 +368,17 @@ note_scan() {
     '($acks | split("\n")) as $done | select(.kind == "reply" and $cur[.id] != .eid and (.eid as $e | $done | index($e) | not)) | .eid' \
     "$events" >>"$acked" || return 1
   printf '%s\n' "$next" >"$state/.replies.$$.tmp" && mv "$state/.replies.$$.tmp" "$store" || return 1
-  note_valid=1
+  note_seen=$after
 }
 # Print every pending event the orchestrator can act on now (held activity stays queued).
 pending_events() {
-  local event id kind row target status seen
+  local event id kind row target status seen replies=1
+  # Answers wait unless this cycle read the note whole and it has not changed since (status reads
+  # can take minutes), so an edited or withdrawn answer never wakes the orchestrator.
+  [[ -z "$note" ]] || { [[ -n "$note_seen" && $(note_stamp) == "$note_seen" ]] || replies=0; }
   while IFS= read -r event; do
     kind=$(jq -r '.kind' <<<"$event")
-    # An answer waits until this cycle read the note whole, so an edited or withdrawn one never wakes.
-    [[ "$kind" != reply ]] || (( note_valid )) || continue
+    [[ "$kind" != reply ]] || (( replies )) || continue
     if [[ "$kind" == slack || "$kind" == jira || "$kind" == pr ]]; then
       id=$(jq -r '.id' <<<"$event"); row=$(registry_row "$id")
       if [[ -n "$row" ]]; then
