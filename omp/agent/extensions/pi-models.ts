@@ -14,6 +14,7 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
  * as they did from models.yml. pi edits (e.g. /refresh-models) apply on the next start.
  */
 const PI_MODELS_PATH = join(homedir(), ".pi", "agent", "models.json");
+const PUBLIC_GATEWAY = "https://ai-gateway.datadoghq.com/";
 
 type PiModel = {
 	id: string;
@@ -132,20 +133,31 @@ export default function piModels(pi: ExtensionAPI) {
 				: config.api === "anthropic-messages";
 		if (allAnthropic && !config.oauth && !config.stream) {
 			const { betas, headers } = extractAnthropicBetas(config.headers);
+			// Sessions save their model id and omp won't restore one whose model is gone, so keep the
+			// internal gateway's `anthropic/<id>` names registered; requestModelId sends the bare id.
+			const ids = new Set(models.map(m => m.id));
+			const legacy = new Map(
+				config.baseUrl?.startsWith(PUBLIC_GATEWAY)
+					? models.map(m => [`anthropic/${m.id}`, m] as const).filter(([id]) => !ids.has(id))
+					: [],
+			);
+			const registered = [...models, ...Array.from(legacy, ([id, m]) => ({ ...m, id }))];
 			pi.registerProvider(name, {
 				...config,
 				headers,
 				// On non-Anthropic URLs omp defaults replayUnsignedThinking to true, which the gateway rejects.
 				...(config.models
-					? { models: config.models.map(m => ({ ...m, compat: { replayUnsignedThinking: false, ...m.compat } })) }
+					? { models: registered.map(m => ({ ...m, compat: { replayUnsignedThinking: false, ...m.compat } })) }
 					: {}),
 				stream: (model, context, options) => {
 					const anthropicOptions = options as AnthropicOptions | undefined;
 					const mergedBetas =
 						betas.length > 0 ? mergeBetas(betas, anthropicOptions?.betas) : anthropicOptions?.betas;
+					const requestModelId = legacy.get(model.id)?.id;
 					return anthropicMessagesApi().stream(model as Model<"anthropic-messages">, context, {
 						...anthropicOptions,
 						isOAuth: false,
+						...(requestModelId ? { requestModelId } : {}),
 						...(mergedBetas !== undefined ? { betas: mergedBetas } : {}),
 					});
 				},
