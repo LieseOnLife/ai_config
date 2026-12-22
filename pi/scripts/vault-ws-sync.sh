@@ -13,7 +13,8 @@
 # from the workspace copy; deletions there never reach the laptop. When both sides changed a
 # note, the newer copy wins and the other is kept for 14 days in the backups folder of
 # ~/.local/state/vault-ws-sync/ on whichever machine lost it. The captures note is laptop-authoritative.
-# Each good push leaves its start time in the copy's .synced-at: every edit older than that has arrived.
+# Decision ledgers go first, and each good push of them leaves its start time in the copy's
+# .synced-at: every laptop edit to a ledger older than that has arrived (ledger.sh relies on it).
 
 set -uo pipefail
 
@@ -120,25 +121,26 @@ while read -r name; do
       LC_ALL=C comm -23 "$seen" "$STATE/gone" | save "$seen"
     fi
   fi
+  # Agents act on Saje's answers in the decision ledgers, so her edits must arrive. rsync compares
+  # times to the second here: compare ledgers by content, and send them before the pull, which on a
+  # same-second tie would replace the laptop's copy. A newer workspace copy is still left for the pull.
+  push_began=$(date +%s)
+  rsync -a -c --update --prune-empty-dirs --itemize-changes -e "$ssh_cmd" --exclude='.obsidian/' --exclude='.trash/' \
+    --include='*/' --include='* - Decision Ledger.md' --exclude='*' \
+    --backup --backup-dir="$remote_home/.local/state/vault-ws-sync/backups/$stamp" \
+    "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >"$STATE/push.out" \
+    && $ssh_cmd "$host" "cd ~/$REMOTE_VAULT && echo $push_began >.synced-at.tmp && mv .synced-at.tmp .synced-at" </dev/null
+  ledger_rc=$?
   # Pull before push, so a note written there can't be overwritten by an older copy from here.
   rsync -a -8 --update --itemize-changes -e "$ssh_cmd" --exclude='/Topics/🎣 Captures.md' "${filters[@]}" \
     --backup --backup-dir="$STATE/backups/$stamp/$name" \
     "$host:$REMOTE_VAULT/" "$VAULT/" </dev/null >"$STATE/pull.out"
   pull_rc=$?
-  push_began=$(date +%s)
-  rsync -a --update --itemize-changes -e "$ssh_cmd" --exclude='/Topics/🎣 Captures.md' "${filters[@]}" \
+  rsync -a --update --itemize-changes -e "$ssh_cmd" --exclude='/Topics/🎣 Captures.md' --exclude='* - Decision Ledger.md' "${filters[@]}" \
     --backup --backup-dir="$remote_home/.local/state/vault-ws-sync/backups/$stamp" \
-    "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >"$STATE/push.out"
+    "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >>"$STATE/push.out"
   push_rc=$?
-  # macOS's rsync compares times to the second, so it can miss a save made right after the last copy.
-  # Agents act on answers in the decision ledgers, so those are compared by content.
-  if (( push_rc == 0 )); then
-    rsync -a -c --update --prune-empty-dirs --itemize-changes -e "$ssh_cmd" --exclude='.obsidian/' --exclude='.trash/' \
-      --include='*/' --include='* - Decision Ledger.md' --exclude='*' \
-      --backup --backup-dir="$remote_home/.local/state/vault-ws-sync/backups/$stamp" \
-      "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >>"$STATE/push.out"
-    push_rc=$?
-  fi
+  (( push_rc == 0 )) && push_rc=$ledger_rc
   if [[ -f "$VAULT/Topics/🎣 Captures.md" ]]; then
     # Unlike ordinary notes, a newer workspace copy must not override this one.
     rsync -a -c --itemize-changes -e "$ssh_cmd" --include='/Topics/' \
@@ -147,9 +149,6 @@ while read -r name; do
       "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >>"$STATE/push.out"
     capture_push_rc=$?
     (( push_rc == 0 )) && push_rc=$capture_push_rc
-  fi
-  if (( push_rc == 0 )); then
-    $ssh_cmd "$host" "cd ~/$REMOTE_VAULT && echo $push_began >.synced-at.tmp && mv .synced-at.tmp .synced-at" </dev/null || push_rc=$?
   fi
   pulled=$(grep -c '^>f' "$STATE/pull.out")
   pushed=$(grep -c '^<f' "$STATE/push.out")

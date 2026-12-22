@@ -217,7 +217,7 @@ answered() {
       my $said = $1;
       push @{ $items[-1]{kids} }, $_;
       # Only list markers, a checkbox or a divider (---): an answer still to be typed.
-      next if $said =~ /^(?:(?:[-*+]|\d+[.)])(?:\s+|$))*(?:\[.\]\s*|([-*_])(?:\s*\g1){2,}\s*)?$/;
+      next if $said =~ /^(?:(?:[-*+]|\d+[.)])(?:\s+|$))*(?:\[.\]\s*)?(?:([-*_])(?:\s*\g1){2,}\s*)?$/;
       $items[-1]{text} = 1;
     }
     for my $it (@items) {
@@ -250,11 +250,12 @@ settled() {
   local now
   if [[ -e "$VAULT/.synced-at" ]]; then
     now=$(cat "$VAULT/.synced-at" 2>/dev/null)
-    [[ "$now" =~ ^[0-9]+$ ]] || return 1  # damaged: wait for the next pass to write it again
+    # Damaged, or from the future: wait for the next pass to write it again.
+    [[ "$now" =~ ^[0-9]{1,11}$ ]] && (( 10#$now <= $(date +%s) )) || return 1
   else
     now=$(date +%s)
   fi
-  (( now - ${1%%[. ]*} >= 10#$2 ))
+  (( 10#$now - ${1%%[. ]*} >= 10#$2 ))
 }
 
 cmd=${1:-}
