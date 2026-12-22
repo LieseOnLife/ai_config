@@ -67,6 +67,7 @@ Saje's KB (`~/Obsidian/KB`, repo `saje-liese_ddog/kb`) holds how her systems rea
 
 Saje's glossary: `~/Obsidian/Tech-2/Topics/💡Glossary.md`. Read it before explaining CAVM, COVM, MAZE, or pool work, or whenever a term might not be shared. Use its **My words** as they are; for its **Agent words**, say the plain phrase.
 - Open with the outcome in one sentence (what changed, or what you need from Saje), then the detail. On work turns it comes right after the glance line (see Away by Default).
+- **Write words out in full.** In everything you write for Saje and in names you coin (enum values, branches, headings), use the whole word: "reproduction", not "repro" (`CUSTOMER_REPRODUCTION`, not `CUSTOMER_REPRO`). Shorten only for a very good reason, such as matching a name that already exists in code. (Saje, 2026-12-21)
 - The first time you use a codename, acronym, or coined term, define it in one plain sentence, with a concrete example if it's abstract.
 - Describe a PR label, ticket ID, or finding number before you use it ("the worker change that must deploy before the backfill (pr5b)").
 - Answer the question Saje asked first (on work turns, right after the glance line), then give status or CI.
