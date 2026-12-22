@@ -37,6 +37,18 @@ Task rules:
 - Jira: create/update the standalone task note using the nearest existing Jira-note schema, then add one weekly checkbox linking to it. Reconcile status from Jira. Deduplicate by Jira key.
 - Slack/DM with no existing task: create one checkbox on the weekly page linking to the canonical permalink. Deduplicate by normalized message identity.
 - Include `➕ YYYY-MM-DD` on newly created checkboxes. `[?]` means waiting, `[!]` blocked/urgent, and `[-]` only cancelled. Deferred tasks remain open and lose the current week tag.
+- Moving a checkbox that carries a `^block-id` to a new page: repoint every `[[<old page>#^<id>` link in the vault to the new page.
+
+Jira and Projects format (both **Committed** and **New & Unplanned**): Saje scans these, so keep them terse.
+- Checkbox line: a leading emoji, a short imperative action, its key links, then the Tasks fields (`⏳`, `📅`, priority, `➕`) and `^block-id` last, so the Tasks plugin still parses them.
+- Status lives in tab-indented sub-bullets under the checkbox, each starting with an emoji: one fact per bullet, current state only. On refresh, rewrite the status bullet in place; dated history stays out of the page.
+- Summaries are a bold label bullet (`- 🆕 **Since 12-14:**`) with one sub-bullet per issue or PR; lists of keys are `·`-separated links.
+
+```markdown
+- [ ] 🔥 Fix the `covm-aws-worker` staging deploy ➕ 2026-10-30 ^w50-covm-worker
+	- 🔁 Still failing: 12-21 06:37 — [run](https://…)
+	- 🤝 Env Accelerator owns COVM staging; close once they fix it
+```
 ## 4. Reconcile Week Links
 For every existing `Calendar/Daily Notes/YYYY-MM-DD.md` from Monday through Sunday, excluding Slack Summary files, add/repair `date: YYYY-MM-DD`, `week: "[[{weekly basename}]]"`, and one visible `**Week:** [[{weekly basename}|Weekly Plan]]` near Previous/Next navigation. Preserve unrelated frontmatter and prose.
 For matching Cloud Admin notes in `Datadog/Ops/`, add/repair the same scalar `week` property and one managed `[p] [Weekly Plan](obsidian://open...)` or wikilink entry under `# Links`. Identify the Cloud Admin note by its filename/template and date range, not `type: cloud_admin` alone. Repeated runs must make no duplicate links or properties.
