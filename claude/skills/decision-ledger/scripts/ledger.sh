@@ -215,7 +215,7 @@ answered() {
       if (/^- \[(.)\] /) { push @items, { box => $1, line => $_, kids => [] }; next }
       next unless @items && /^\s+(\S[^\r\n]*)/;
       # List markers, a checkbox or a divider with no text are an answer still to be typed.
-      next if $1 =~ /^(?:(?:[-*+]|\d+[.)])\s+)*(?:[-*_\s]*|\[.\]\s*)$/;
+      next if $1 =~ /^(?:(?:[-*+]|\d+[.)])\s+)*(?:[-*+\s]*|\[.\]\s*)$/;
       push @{ $items[-1]{kids} }, $_;
     }
     for my $it (@items) {
@@ -246,8 +246,13 @@ QUIET=120  # seconds a note must be unchanged before its answers count (see wait
 # in a workspace's copy of the vault, as of the pass vault-ws-sync.sh last recorded there
 settled() {
   local now
-  now=$(cat "$VAULT/.synced-at" 2>/dev/null) || now=$(date +%s)
-  (( ${now:-0} - ${1%%[. ]*} >= 10#$2 ))
+  if [[ -e "$VAULT/.synced-at" ]]; then
+    now=$(cat "$VAULT/.synced-at" 2>/dev/null)
+    [[ "$now" =~ ^[0-9]+$ ]] || return 1  # damaged: wait for the next pass to write it again
+  else
+    now=$(date +%s)
+  fi
+  (( now - ${1%%[. ]*} >= 10#$2 ))
 }
 
 cmd=${1:-}
