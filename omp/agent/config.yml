@@ -6,8 +6,8 @@ theme:
   light: light
 setupVersion: 3
 modelRoles:
-  slow: ai-gw-anthropic-1m/anthropic/claude-opus-5-5:max
-  default: ai-gw-anthropic-1m/anthropic/claude-opus-5-5:high
+  slow: pgw-anthropic/claude-opus-5-6:max
+  default: pgw-anthropic/claude-opus-5-6:high
   tiny: local/qwen2.5-1.5b
   # Side channels (titles, commit messages, progress summaries): GLM-5.3 Flash scores about
   # Terra's level at half its cost (ADEEP dd-source_default). omp has no price for it, so stats show $0.

@@ -18,6 +18,8 @@ For every pin, pick its target:
 1. **Its variant's newest served version** (`gpt-6.1-sol` → `gpt-6.2-sol`; a later 6.2 Terra moves `gpt-6.1-terra` even though Sol is already on 6.2). Keep the thinking suffix (`:high`, `:max`) and the provider prefix.
 2. **Its variant is gone from the gateway** (GPT-6 Astra was retired): the newest served Sol. Record it under **Decisions I made**.
 
+**Public-gateway pins** (`pgw-openai/…`, e.g. `pgw-openai/gpt-6.3-astra`) are models the internal gateway doesn't serve. `gateway-gpt.sh` never lists them, so rule 2 doesn't apply: leave them alone unless the internal gateway starts serving the same id (then move the pin to `ai-gw-openai/openai/<id>` and say so under **Decisions I made**).
+
 Work is due when any pin's target differs from the pin, **on any machine that's up**: the laptop plus each workspace `workspaces list` shows as anything but `PAUSED` (a running one shows `PROVISIONED`); reach one with `ssh workspace-<name>`. A workspace that was paused during the last pass still has the old pins, so always run the `rg` on each one. Nothing due anywhere: report `GPT pins current (newest on gateway: <id>)` and stop. Otherwise check that no open ai_config PR already does this (`gh pr list -R LieseOnLife/ai_config --state open`), then go on.
 
 ## 2. Models list on every machine

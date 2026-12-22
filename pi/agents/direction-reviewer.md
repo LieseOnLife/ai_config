@@ -1,7 +1,7 @@
 ---
 name: direction-reviewer
 description: Read-only check at each PR boundary that the work still matches Saje's original brief. Judges direction only, not code quality.
-model: ai-gw-openai/openai/gpt-6.2-sol
+model: pgw-openai/gpt-6.3-astra
 thinking: high
 systemPromptMode: append
 inheritProjectContext: false

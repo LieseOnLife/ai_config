@@ -1,7 +1,7 @@
 ---
 name: reviewer-opus
 description: Read-only code and design reviewer pinned to Claude Opus. Use when a review should come from Opus specifically, e.g. alongside GPT (advisor) and Gemini (reviewer) for a multi-model review.
-model: ai-gw-anthropic-1m/anthropic/claude-opus-5-5
+model: pgw-anthropic/claude-opus-5-6
 thinking: high
 tools: read, grep, glob, bash
 ---
