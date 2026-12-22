@@ -9,14 +9,17 @@
 #       record one decision in decision order; print the ledger path and the summary line
 #   ledger.sh whoami --model <model> [--role <role>] [--harness <name>] [--session <id>]
 #       print this agent's <who>: "🤖 <role> (<harness> <model> · <session> · <machine>/<terminal>)"
-#   ledger.sh answers <project> [--who <name>]
+#   ledger.sh answers <project> [--who <name>] [--quiet <s>]
 #       print the flags Saje answered that you haven't handled: "<id> [w|c] <line>", then her
 #       indented answer lines. Skips flags she marked 🤔 (hold) and a [c] with no answer yet.
+#       Exits 3, printing none, when the note isn't quiet yet (see wait): she may still be typing.
 #   ledger.sh handled <project> [--who <name>] <id>...
 #       mark answers as acted on, so `answers` and `wait` skip them
 #   ledger.sh wait <project> [--who <name>] [--every <s>] [--quiet <s>]
 #       check the note's modified time every 60 s; once it holds an unhandled answer and has been
 #       unchanged for 120 s (she's done typing), print `answers` and exit 0. Costs no tokens.
+#       On a workspace it's 480 s: the vault sync brings her edits every 5 minutes with their
+#       laptop times, so a half-typed answer looks quiet there until the next pass.
 #   ledger.sh answer [--at <time>] <project> <id> keep|change <via> [<answer>]
 #       record an answer she gave somewhere else (chat, whats-up) under its flag
 #
@@ -210,7 +213,8 @@ answered() {
       if (/^## /) { $in = /^## 🧭 Decisions/; next }
       next unless $in;
       if (/^- \[(.)\] /) { push @items, { box => $1, line => $_, kids => [] }; next }
-      push @{ $items[-1]{kids} }, $_ if @items && /^(\t|  )\s*\S/;
+      # A bullet with nothing after it is an answer still to be typed.
+      push @{ $items[-1]{kids} }, $_ if @items && /^(\t|  )\s*(?!(?:[-*+]|\d+[.)])(?:\s+\[.\])?\s*$)\S/;
     }
     for my $it (@items) {
       next unless $it->{box} =~ /^[wc]$/;
@@ -232,6 +236,12 @@ opt_who() { WHO='' NWHO=0; if [[ "${1:-}" == --who ]]; then WHO=${2:-}; [[ -n "$
 
 # changed <file> → "<modified time, to the nanosecond> <size>": two edits in one second still differ
 changed() { perl -MTime::HiRes=stat -e 'my @s = stat shift; printf "%.9f %d", @s ? @s[9, 7] : (0, 0)' "$1"; }
+
+# The seconds a note must be unchanged before its answers count (see wait in the usage).
+[[ "$(uname -s)" == Darwin ]] && QUIET=120 || QUIET=480
+
+# settled <what changed printed> <seconds> → true when that change is at least that old
+settled() { (( $(date +%s) - ${1%%[. ]*} >= $2 )); }
 
 cmd=${1:-}
 shift || true
@@ -331,8 +341,19 @@ case "$cmd" in
     ;;
   answers)
     take_project "$@"; shift "$NPROJ"
-    opt_who "$@"; shift "$NWHO"; [[ $# -eq 0 ]] || usage
-    answered "$LEDGER" "$WHO" "$(seen_file "$LEDGER" "$WHO")"
+    opt_who "$@"; shift "$NWHO"
+    quiet=$QUIET
+    if [[ "${1:-}" == --quiet ]]; then quiet=${2:-}; shift 2 || usage; fi
+    [[ $# -eq 0 ]] || usage
+    [[ "$quiet" =~ ^[0-9]+$ ]] || die "--quiet takes whole seconds"
+    c=$(changed "$LEDGER")
+    out=$(answered "$LEDGER" "$WHO" "$(seen_file "$LEDGER" "$WHO")")
+    [[ -n "$out" ]] || exit 0
+    if ! settled "$c" "$quiet" || [[ "$(changed "$LEDGER")" != "$c" ]]; then
+      echo "ledger.sh: the note changed in the last $quiet s, so Saje may still be typing. Run wait, or answers again later." >&2
+      exit 3
+    fi
+    printf '%s\n' "$out"
     ;;
   handled)
     take_project "$@"; shift "$NPROJ"
@@ -343,7 +364,7 @@ case "$cmd" in
   wait)
     take_project "$@"; shift "$NPROJ"
     opt_who "$@"; shift "$NWHO"
-    every=60 quiet=120
+    every=60 quiet=$QUIET
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --every) every=${2:-}; shift 2 || usage ;;
@@ -354,13 +375,14 @@ case "$cmd" in
     [[ "$every$quiet" =~ ^[0-9]+$ ]] || die "--every and --quiet take whole seconds"
     seen=$(seen_file "$LEDGER" "$WHO") last='' out=''
     # Only a change to the note makes it read it; the quiet window lets her finish typing. Before
-    # exiting it reads again, so an answer handled meanwhile (by a chat turn) isn't acted on twice.
+    # exiting it reads again, so an answer handled meanwhile (by a chat turn) isn't acted on twice,
+    # and starts the window over if she edited the note during that read.
     while :; do
       c=$(changed "$LEDGER")
       if [[ "$c" != "$last" ]]; then out=$(answered "$LEDGER" "$WHO" "$seen"); last=$c; fi
-      if [[ -n "$out" ]] && (( $(date +%s) - ${c%%[. ]*} >= quiet )); then
+      if [[ -n "$out" ]] && settled "$c" "$quiet"; then
         out=$(answered "$LEDGER" "$WHO" "$seen")
-        [[ -z "$out" ]] || { printf '%s\n' "$out"; exit 0; }
+        if [[ -n "$out" && "$(changed "$LEDGER")" == "$c" ]]; then printf '%s\n' "$out"; exit 0; fi
       fi
       sleep "$every"
     done
