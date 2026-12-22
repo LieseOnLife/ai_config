@@ -114,7 +114,8 @@ chars() { local n; n=$(printf '%s' "$1" | perl -CS -0777 -ne 'print length'); pr
 # write <op>: under an exclusive flock on this ledger's lock file, create LEDGER from the template
 # when it's missing, then run <op> (add | answer) on it. One perl process does it all; the kernel
 # drops the lock when the process ends, so a killed writer can't leave it stuck. Each write goes to
-# a temp file renamed over the ledger.
+# a temp file renamed over the ledger. In a workspace's copy of the vault each write waits for a new
+# second, because the vault sync compares times to the second and the laptop wins a tie.
 #   add:    insert the summary line before the first decision made later than AT, and its details
 #           entry at AT's place under AT's day heading. Ids are d001, d002, … in recording order.
 #   answer: set ID's box to BOX and add ANSWER as an indented line under it.
@@ -123,10 +124,10 @@ write() {
   mkdir -p "$locks" "$(dirname "$LEDGER")"
   OP="$1" LOCKFILE="$locks/$(printf '%s' "$LEDGER" | cksum | cut -d' ' -f1).lock" LEDGER="$LEDGER" \
   TEMPLATE="$VAULT/Extras/Templates/🌳 Decision Ledger.md" NAME="🌳 $TITLE - Decision Ledger" \
-  PROJECT="$PROJECT" CREATED="$(date '+%Y-%m-%d %H:%M:%S')" \
+  PROJECT="$PROJECT" CREATED="$(date '+%Y-%m-%d %H:%M:%S')" SYNCED="$VAULT/.synced-at" \
   perl -MFcntl=:flock -MTime::Local=timegm -e '
     sub slurp { open my $f, "<", $_[0] or die "ledger.sh: cannot read $_[0]: $!\n"; local $/; <$f> }
-    sub spew { open my $f, ">", "$_[0].new" or die "ledger.sh: cannot write $_[0]: $!\n"; print $f $_[1]; close $f or die; rename "$_[0].new", $_[0] or die "ledger.sh: cannot replace $_[0]: $!\n" }
+    sub spew { if (-e $ENV{SYNCED} && -e $_[0]) { select undef, undef, undef, 0.05 while (stat $_[0])[9] == time } open my $f, ">", "$_[0].new" or die "ledger.sh: cannot write $_[0]: $!\n"; print $f $_[1]; close $f or die; rename "$_[0].new", $_[0] or die "ledger.sh: cannot replace $_[0]: $!\n" }
     open my $lock, ">>", $ENV{LOCKFILE} or die "ledger.sh: cannot open lock $ENV{LOCKFILE}: $!\n";
     flock $lock, LOCK_EX or die "ledger.sh: cannot lock $ENV{LOCKFILE}: $!\n";
     my $ledger = $ENV{LEDGER};

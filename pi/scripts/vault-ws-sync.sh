@@ -124,15 +124,20 @@ while read -r name; do
   # Agents act on Saje's answers in the decision ledgers, so her edits must arrive. rsync compares
   # times to the second here: compare ledgers by content, and send them before the pull, which on a
   # same-second tie would replace the laptop's copy. A newer workspace copy is still left for the pull.
-  push_began=$(date +%s)
+  touch "$STATE/push-began"; push_began=$(date +%s)
   rsync -a -c --update --prune-empty-dirs --itemize-changes -e "$ssh_cmd" --exclude='.obsidian/' --exclude='.trash/' \
     --include='*/' --include='* - Decision Ledger.md' --exclude='*' \
     --backup --backup-dir="$remote_home/.local/state/vault-ws-sync/backups/$stamp" \
     "$VAULT/" "$host:$REMOTE_VAULT/" </dev/null >"$STATE/push.out" \
     && $ssh_cmd "$host" "cd ~/$REMOTE_VAULT && echo $push_began >.synced-at.tmp && mv .synced-at.tmp .synced-at" </dev/null
   ledger_rc=$?
+  # A ledger saved since then may tie with the copy just sent: leave ledgers to the next pass's push.
+  no_pull=(--exclude='/Topics/🎣 Captures.md')
+  if (( ledger_rc != 0 )) || [[ -n "$(find "$VAULT" -name '* - Decision Ledger.md' -newer "$STATE/push-began" -print -quit)" ]]; then
+    no_pull+=(--exclude='* - Decision Ledger.md')
+  fi
   # Pull before push, so a note written there can't be overwritten by an older copy from here.
-  rsync -a -8 --update --itemize-changes -e "$ssh_cmd" --exclude='/Topics/🎣 Captures.md' "${filters[@]}" \
+  rsync -a -8 --update --itemize-changes -e "$ssh_cmd" "${no_pull[@]}" "${filters[@]}" \
     --backup --backup-dir="$STATE/backups/$stamp/$name" \
     "$host:$REMOTE_VAULT/" "$VAULT/" </dev/null >"$STATE/pull.out"
   pull_rc=$?
