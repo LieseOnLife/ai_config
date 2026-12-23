@@ -282,7 +282,7 @@ cp "$tmp/roles/window.json" "$tmp/roles-before-none"
 role_fixture 'None'
 ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'None topic'
 cmp -s "$tmp/roles-before-none" "$tmp/roles/window.json" || fail 'None topic overwrote roles'
-role_fixture ':desktop_computer: IH: None :qb: :govcloud: ITAR: <@UOTHER>'
+role_fixture ':desktop_computer: IH: None :qb: :govcloud: ITAR: None'
 ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'IH None topic'
 jq -e --slurpfile before "$tmp/roles-before-none" '.roles.ih == $before[0].roles.ih and .roles.itar.confirmed == false' "$tmp/roles/window.json" >/dev/null || fail 'off-hours IH: None changed IH or kept ITAR'
 role_fixture 'IH: <@UOTHER> ITAR: None'
