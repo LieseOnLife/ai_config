@@ -38,12 +38,12 @@ Find the current week's existing IH note in `/Users/saje.liese/Obsidian/Tech-2/D
 
 Look this up on every run, because rotations hand over mid-week:
 
-- **IH and ITAR**: the newest `set the channel topic` post in `cloud-accounts-support`, e.g. `IH: <@U01D2L9K04T|Saje> :govcloud: ITAR: <@…>`. `IH: None` means nobody holds it right now.
+- **IH and ITAR**: the newest `set the channel topic` post in `cloud-accounts-support`, e.g. `IH: <@U01D2L9K04T|Saje> :govcloud: ITAR: <@…>`. The topic bot sets `IH: None` every night outside office hours (about 19:06 to 09:06), so `None` never ends an IH week: keep the week's recorded IH, and look at the schedule below only when none is recorded.
 - **Primary**: the Datadog On-Call schedule `Cloud Accounts - Primary [PN2GXAR]`. The Datadog MCP may be signed out, so call the API through `dd-auth`; the single quotes keep the keys out of the transcript:
   ```bash
   dd-auth --domain app.datadoghq.com -- sh -c 'curl -sf -H "DD-API-KEY: $DD_API_KEY" -H "DD-APPLICATION-KEY: $DD_APP_KEY" "https://api.datadoghq.com/api/v2/on-call/schedules/3b7118c5-b12e-4a9e-ade8-6ce97f759af6/on-call?include=user"' | jq -r '.included[].attributes.name'
   ```
-  The IH shift is schedule `48b26f55-f8bf-41ef-a153-1c3627f95b92` (`Cloud Accounts - Office Hours Support`). Use it only when the topic says `None`, since it covers one shift, not the week. If a lookup prints nothing (login expired, API error), keep the names already in the frontmatter and say so in the report, instead of blanking the role.
+  The IH shift is schedule `48b26f55-f8bf-41ef-a153-1c3627f95b92` (`Cloud Accounts - Office Hours Support`). Use it only when the topic says `None` and no IH is recorded for the week, since it covers one shift, not the week. If a lookup prints nothing (login expired, API error), keep the names already in the frontmatter and say so in the report, instead of blanking the role.
 
 Write the names into the frontmatter (`ih:`, `itar:`, `primary:`, linking `[[👤First Last]]` when that people note exists) and into the `# Current Tasks` headings (`## 🙋 IH: {name}`, `## 🛂 ITAR: {name}`, `## 🧑‍🚀 Primary: {name}`). Keep a heading and its `tasks` block only for the roles Saje holds; delete the others, and remove any task lines tagged only with roles she doesn't hold. Older notes that have a single `tasks` block under `# Current Tasks` get her roles' blocks instead (copy them from the template).
 
