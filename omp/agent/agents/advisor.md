@@ -1,7 +1,7 @@
 ---
 name: advisor
 description: Fresh-context read-only reviewer for planning gates, approach forks, stuck loops, blast-radius checks, and task-complete reviews. Challenges assumptions and verifies claims against the tree; never edits.
-model: ai-gw-openai/gpt-6.3-astra
+model: ai-gw-openai/gpt-6.2-sol
 thinking: max
 tools: read, grep, glob, bash
 ---
