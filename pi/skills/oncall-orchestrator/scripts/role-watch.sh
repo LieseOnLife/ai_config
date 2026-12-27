@@ -26,9 +26,11 @@ update_topic() {
   # Extract only the fixed channel's Topic line; never log, execute or forward it.
   topic=$(jq -er '.results | split("### Result ") | map(select(test("(?m)^Name: #cloud-accounts-support$") and test("(?m)^Permalink: \\[link\\]\\(https://[^/]+/archives/C08MPTABY23\\)$"))) | if length == 1 then .[0] | split("\n") | map(select(startswith("Topic: "))) | if length == 1 then .[0] else error("missing or ambiguous topic") end else error("missing or ambiguous channel") end' <<<"$response" 2>/dev/null) || return 1
   ih=false; itar=false; have_ih=false; have_itar=false
-  # A role field that is present but names someone else or `None` means Saje doesn't hold it;
-  # only a topic with no such field at all leaves the recorded role alone.
-  if grep -Eq '(^|[[:space:]])IH:[[:space:]]*[^[:space:]]' <<<"$topic"; then have_ih=true; fi
+  # A role field that names someone else means Saje doesn't hold it; a topic with no such field
+  # leaves the recorded role alone. So does `IH: None`: the topic bot sets it every night outside
+  # office hours (about 19:06 to 09:06), and the IH week continues. `ITAR: None` does clear ITAR.
+  if grep -Eq '(^|[[:space:]])IH:[[:space:]]*[^[:space:]]' <<<"$topic" &&
+    ! grep -Eq '(^|[[:space:]])IH:[[:space:]]*None([[:space:]]|$)' <<<"$topic"; then have_ih=true; fi
   if grep -Eq '(^|[[:space:]])ITAR:[[:space:]]*[^[:space:]]' <<<"$topic"; then have_itar=true; fi
   if grep -Eq '(^|[[:space:]])IH:[[:space:]]*<@U01D2L9K04T(\|[^>]*)?>([[:space:]]|$)' <<<"$topic"; then ih=true; fi
   if grep -Eq '(^|[[:space:]])ITAR:[[:space:]]*<@U01D2L9K04T(\|[^>]*)?>([[:space:]]|$)' <<<"$topic"; then itar=true; fi
