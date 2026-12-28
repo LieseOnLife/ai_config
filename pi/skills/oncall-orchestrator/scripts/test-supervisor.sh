@@ -175,6 +175,16 @@ mkdir -p "$ONCALL_STATE_DIR/$week"
 touch -t "$(date -r "$((now - 1000))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/$week/heartbeat"
 ONCALL_TEST_STATUS=working bash "$supervisor" >/dev/null || fail 'busy heartbeat'
 [[ ! -f "$tmp/nudges" ]] || fail 'busy orchestrator was nudged'
+# Off role or wrapped, a stopped watcher is expected and gets no nudge.
+window "$((now - 60))" "$((now + 600))" false
+bash "$supervisor" >/dev/null || fail 'off-role heartbeat'
+window "$((now - 600))" "$((now - 60))" true
+bash "$supervisor" >/dev/null || fail 'expired-window heartbeat'
+window "$((now - 60))" "$((now + 600))" true
+jq -nc --argjson at "$now" '{at:$at,roles:["ih"]}' >"$ONCALL_STATE_DIR/$week/wrapped"
+bash "$supervisor" >/dev/null || fail 'wrapped heartbeat'
+rm "$ONCALL_STATE_DIR/$week/wrapped"
+[[ ! -f "$tmp/nudges" ]] || fail 'inactive role was nudged'
 bash "$supervisor" >/dev/null || fail 'heartbeat nudge'
 bash "$supervisor" >/dev/null || fail 'heartbeat rate limit'
 [[ -f "$tmp/nudges" && $(wc -l <"$tmp/nudges" | tr -d ' ') == 1 ]] || fail 'stale watcher nudge not rate-limited'

@@ -159,8 +159,10 @@ if [[ $(uname) == Darwin && -x "$oncall_check" ]]; then
     fi
   fi
 fi
-# Nudge only a live omp terminal; missing heartbeat gets a 15-minute startup grace period.
-if [[ $(uname) == Darwin ]]; then
+oncall_start=${AGENT_SUPERVISOR_ONCALL_START:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/start.sh}
+# Nudge only a live omp terminal while a role is active: once it wraps, its watcher is meant to be
+# stopped. A missing heartbeat gets a 15-minute startup grace period.
+if [[ $(uname) == Darwin && -x "$oncall_start" ]] && "$oncall_start" --active; then
   days=$(( $(date +%u) - 1 ))
   week=$(date -v-"${days}"d +%F 2>/dev/null || date -d "$days days ago" +%F)
   heartbeat=$oncall_state/$week/heartbeat
@@ -192,7 +194,6 @@ if [[ $(uname) == Darwin && -x "$sentinel_start" ]]; then
   fi
 fi
 # The same guarded launcher is used by /morning. It ignores missing or expired windows.
-oncall_start=${AGENT_SUPERVISOR_ONCALL_START:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/start.sh}
 if [[ -x "$oncall_start" ]]; then
   if $dry; then "$oncall_start" --dry-run || status=1
   else "$oncall_start" || status=1

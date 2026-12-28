@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Start at most one Oncall orchestrator during a confirmed role window.
+# --active only reports whether a confirmed, unwrapped role window is open now (exit 0) or not (exit 1).
 # ONCALL_STATE_DIR and ONCALL_OPEN_TAB allow isolated supervisor tests.
 set -uo pipefail
 # shellcheck source=terminal-state.sh
@@ -7,9 +8,9 @@ set -uo pipefail
 source "$(dirname "$0")/terminal-state.sh"
 state=${ONCALL_STATE_DIR:-$HOME/.local/state/oncall}
 launcher=${ONCALL_OPEN_TAB:-$HOME/.pi/agent/skills/split-agent/scripts/open-tab.sh}
-dry=0
-case "${1:-}" in '') ;; --dry-run) dry=1;; *) echo 'usage: start.sh [--dry-run]' >&2; exit 2;; esac
-[[ -f "$state/window.json" ]] || exit 0
+dry=0 query=0
+case "${1:-}" in '') ;; --dry-run) dry=1;; --active) query=1;; *) echo 'usage: start.sh [--dry-run | --active]' >&2; exit 2;; esac
+[[ -f "$state/window.json" ]] || exit "$query"
 now=$(date +%s)
 days=$(( $(date +%u) - 1 ))
 week=$(date -v-"${days}"d +%F 2>/dev/null || date -d "$days days ago" +%F)
@@ -18,8 +19,9 @@ if [[ -s "$state/$week/wrapped" ]]; then
   wrapped=$(jq -ce 'select((.at | type) == "number" and (.roles | type) == "array")' "$state/$week/wrapped") || { echo 'Oncall: invalid wrap marker' >&2; exit 1; }
 fi
 if ! jq -e --argjson now "$now" --argjson wrapped "$wrapped" '.roles | type == "object" and any(to_entries[]; . as $role | .value.confirmed == true and (.value.start | type == "number") and (.value.end | type == "number") and .value.start <= $now and $now < .value.end and (($wrapped.roles // [] | index($role.key)) == null or .value.start > $wrapped.at))' "$state/window.json" >/dev/null; then
-  exit 0
+  exit "$query"
 fi
+(( ! query )) || exit 0
 mkdir -p "$state" "$HOME/.local/state/split" || exit 1
 # Serialize discovery, cleanup and launch; the kernel releases the lock on a crash.
 if [[ ${ONCALL_START_LOCKED:-0} != 1 && $dry == 0 ]]; then
