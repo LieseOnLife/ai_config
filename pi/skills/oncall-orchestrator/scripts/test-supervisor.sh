@@ -183,7 +183,7 @@ compgen -G "$AGENT_SUPERVISOR_STATE/oncall-first-*" >/dev/null || fail 'off-role
 window "$((now - 600))" "$((now - 60))" true
 bash "$supervisor" >/dev/null || fail 'expired-window heartbeat'
 window "$((now - 60))" "$((now + 600))" true
-jq -nc --argjson at "$now" '{at:$at,roles:["ih"]}' >"$ONCALL_STATE_DIR/$week/wrapped"
+jq -nc --argjson start "$((now - 60))" '{ih:$start}' >"$ONCALL_STATE_DIR/$week/wrapped"
 bash "$supervisor" >/dev/null || fail 'wrapped heartbeat'
 rm "$ONCALL_STATE_DIR/$week/wrapped"
 [[ ! -f "$tmp/nudges" ]] || fail 'inactive role was nudged'
@@ -203,13 +203,15 @@ for confirmed in true false; do
   [[ -f "$tmp/nudges" ]] || fail "unfinished handoff not nudged (confirmed=$confirmed)"
   rm "$tmp/nudges" "$AGENT_SUPERVISOR_STATE"/oncall-nudge-*
 done
-# IH wrapped before ITAR was confirmed. ITAR's scheduled start predates that wrap, but its handoff is still owed.
-jq -nc --argjson at "$now" '{at:$at,roles:["ih"]}' >"$ONCALL_STATE_DIR/$last_week/wrapped"
+# IH wraps first. ITAR's handoff is still owed.
+echo '{}' >"$ONCALL_STATE_DIR/$last_week/cursor.json"
+: >"$ONCALL_STATE_DIR/$last_week/items.tsv"
+jq -c 'to_entries[] | {kind:"wrap",id:.key,start:.value.start,eid:("wrap:" + .key)}' "$ONCALL_STATE_DIR/$last_week/confirmed-roles.json" >"$ONCALL_STATE_DIR/$last_week/events.jsonl"
+bash "$here/watch.sh" --state-dir "$ONCALL_STATE_DIR/$last_week" --wrapped wrap:ih || fail 'record IH wrap'
 bash "$supervisor" >/dev/null || fail 'second handoff'
-[[ -f "$tmp/nudges" ]] || fail 'role confirmed after a wrap not nudged'
+[[ -f "$tmp/nudges" ]] || fail 'second handoff not nudged'
 rm "$tmp/nudges" "$AGENT_SUPERVISOR_STATE"/oncall-nudge-*
-# ITAR's wrap keeps IH in the marker.
-jq -nc --argjson at "$now" '{at:$at,roles:["ih","itar"]}' >"$ONCALL_STATE_DIR/$last_week/wrapped"
+bash "$here/watch.sh" --state-dir "$ONCALL_STATE_DIR/$last_week" --wrapped wrap:itar || fail 'record ITAR wrap'
 bash "$supervisor" >/dev/null || fail 'finished handoff'
 [[ ! -f "$tmp/nudges" ]] || fail 'finished handoff was nudged'
 rm -r "${ONCALL_STATE_DIR:?}/$last_week"
@@ -219,14 +221,15 @@ bash "$supervisor" >/dev/null || fail 'heartbeat rate limit'
 [[ -f "$tmp/nudges" && $(wc -l <"$tmp/nudges" | tr -d ' ') == 1 ]] || fail 'stale watcher nudge not rate-limited'
 # A wrapped role stays stopped, but a new window or another role can start in the same week.
 rm "$tmp/live"
-jq -nc --argjson at "$now" '{at:$at,roles:["ih"]}' >"$ONCALL_STATE_DIR/$week/wrapped"
+jq -nc --argjson start "$((now - 60))" '{ih:$start}' >"$ONCALL_STATE_DIR/$week/wrapped"
 bash "$here/start.sh" >/dev/null || fail 'wrapped role'
 [[ ! -f "$tmp/live" ]] || fail 'wrapped role restarted'
 jq -nc --argjson start "$((now - 10))" --argjson end "$((now + 600))" '{roles:{primary:{confirmed:true,start:$start,end:$end}}}' >"$ONCALL_STATE_DIR/window.json"
 bash "$here/start.sh" >/dev/null || fail 'different role after wrap'
 [[ -f "$tmp/live" ]] || fail 'different role suppressed by wrap'
 rm "$tmp/live"
-jq -nc --argjson at "$((now - 20))" '{at:$at,roles:["primary"]}' >"$ONCALL_STATE_DIR/$week/wrapped"
+# Primary's earlier window wrapped, and IH wrapped after Primary's new window began.
+jq -nc --argjson primary "$((now - 7000))" --argjson ih "$((now - 60))" '{primary:$primary,ih:$ih}' >"$ONCALL_STATE_DIR/$week/wrapped"
 bash "$here/start.sh" >/dev/null || fail 'later role window'
 [[ -f "$tmp/live" ]] || fail 'later role window suppressed by wrap'
 rm "$tmp/live" "$ONCALL_STATE_DIR/$week/wrapped"
@@ -257,7 +260,7 @@ jq -e '.roles.ih.confirmed == false and .roles.primary.confirmed == false' "$tmp
 [[ -z $(ONCALL_STATE_DIR="$tmp/morning" bash "$here/start.sh" --dry-run) ]] || fail 'handover restarted Oncall'
 # Refreshing a topic-only role with its first-confirmed time does not bypass wrapping.
 mkdir "$tmp/morning/$week"
-jq -nc --argjson at "$((now - 10))" '{at:$at,roles:["ih"]}' >"$tmp/morning/$week/wrapped"
+jq -nc --argjson start "$((now - 60))" '{ih:$start}' >"$tmp/morning/$week/wrapped"
 jq -nc --argjson start "$((now - 60))" --argjson end "$((now + 600))" '{roles:{ih:{confirmed:true,start:$start,end:$end}}}' | ONCALL_STATE_DIR="$tmp/morning" "$here/window-write.sh" || fail 'topic refresh'
 [[ -z $(ONCALL_STATE_DIR="$tmp/morning" bash "$here/start.sh" --dry-run) ]] || fail 'topic refresh bypassed wrap'
 # A dead lock holder releases the kernel lock; concurrent writers retain both roles.
@@ -330,10 +333,10 @@ jq -e '(.roles.ih.confirmed | not) and (.roles.itar.confirmed | not)' "$tmp/role
 role_fixture 'IH: <@U01D2L9K04T> ITAR: <@U01D2L9K04T>'
 role_week=$(date -v-2d +%F)
 mkdir -p "$tmp/roles/$role_week"
-jq -nc --argjson at "$((now - 1))" '{at:$at,roles:["ih"]}' >"$tmp/roles/$role_week/wrapped"
+jq -nc --argjson start "$((now - 60))" '{ih:$start}' >"$tmp/roles/$role_week/wrapped"
 jq --argjson start "$((now - 60))" '.roles.ih.start = $start' "$tmp/roles/window.json" >"$tmp/roles/new" && mv "$tmp/roles/new" "$tmp/roles/window.json"
 ONCALL_STATE_DIR="$tmp/roles" AGENT_SUPERVISOR_STATE="$tmp/role-supervisor" bash -c 'source "$1" --once' _ "$here/role-watch.sh" || fail 'wrapped reconfirmation'
-jq -e --argjson at "$((now - 1))" '.roles.ih.start > $at' "$tmp/roles/window.json" >/dev/null || fail 'wrapped role not reconfirmed'
+jq -e --argjson start "$((now - 60))" '.roles.ih.start > $start' "$tmp/roles/window.json" >/dev/null || fail 'wrapped role not reconfirmed'
 # A failed lookup logs and sleeps; the next iteration succeeds without waking a model.
 cp "$ONCALL_ROLE_FIXTURE" "$tmp/good-role-fixture"
 rm "$ONCALL_ROLE_FIXTURE"

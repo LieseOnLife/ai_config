@@ -29,7 +29,7 @@ perl -MFcntl=:flock -e '
     wrapped="$(dirname "$base")/$week/wrapped"
     marker='\''{}'\''
     if [[ -s $wrapped ]]; then
-      marker=$(jq -ce '\''select((.at | type) == "number" and (.roles | type) == "array")'\'' "$wrapped") || exit 1
+      marker=$(jq -ce '\''select(type == "object" and all(.[]; type == "number"))'\'' "$wrapped") || exit 1
     fi
     if [[ -s $base ]]; then old=$(cat "$base") || exit 1; else old='\''{"space":"📟 Oncall: 🎻Orchestrator","roles":{}}'\''; fi
     jq -n --argjson old "$old" --slurpfile input "$input" --argjson marker "$marker" --argjson now "$now" --argjson week_start "$week_start" --argjson end "$end" '\''
@@ -37,7 +37,7 @@ perl -MFcntl=:flock -e '
         ($old.roles[$role.key] // {}) as $prior |
         .[$role.key] = {confirmed:$role.value.confirmed, end:$end,
           start:(if ($prior.start | type) == "number" and $prior.start >= $week_start and $prior.start <= $now and
-                    (($marker.roles // [] | index($role.key)) == null or $prior.start > $marker.at)
+                    $prior.start > ($marker[$role.key] // -1)
                  then $prior.start elif $role.value.confirmed then $now else 0 end)})))'\'' >"$output" || exit 1
   elif [[ -s "$base" ]]; then
     jq -s '\''.[0] as $base | .[1] as $update | ($base + $update) | .roles = (($base.roles // {}) + $update.roles)'\'' "$base" "$input" >"$output" || exit 1

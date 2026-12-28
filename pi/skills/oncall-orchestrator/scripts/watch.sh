@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Source in a subshell of an omp bash job, where the MCP builtins are available.
 # Usage: (source watch.sh --state-dir DIR [--note FILE] [--dry-run] [--once] [--interval SECONDS])
-#        (source watch.sh --state-dir DIR --ack EID [--ack EID ...])
+#        (source watch.sh --state-dir DIR --ack EID [--ack EID ...] [--wrapped EID ...])
 #        (source watch.sh --state-dir DIR --ignore ITEM-ID)
 # The exit prints every pending event, one "new <kind> <id> ..." line each, so one wake handles a batch.
 # ignore.txt: item IDs (as in items.tsv) whose Slack, Jira and PR activity is dropped, one per line.
@@ -9,6 +9,8 @@
 # orchestrator (and raise a desktop notification); started/plan:/update: only refresh this file.
 # cursor.json: {"ts":"<initial Unix seconds>","sources":{...},"timer":"YYYY-MM-DD"}.
 # events.jsonl is append-only; acked.txt contains event IDs, one per line.
+# wrapped: {"<role>":<start of its last wrapped window>}. --wrapped takes a finished handoff's wrap
+# event, records its window there and acknowledges it.
 # items.tsv: item ID, terminal address, status-file path, last-seen Unix timestamp (tab-separated).
 # note-path: the IH note, saved by --note for later runs. Its "## Needs you" section holds
 # "- [!] ... ^ny-<key>" items; any other line below an item, up to the next heading, is Saje's
@@ -25,7 +27,7 @@ set -uo pipefail
 # shellcheck source-path=SCRIPTDIR source=terminal-state.sh
 source "$(dirname "${BASH_SOURCE[0]}")/terminal-state.sh"
 
-state='' note='' dry=0 once=0 interval=180 ack_ids=() ignore_ids=()
+state='' note='' dry=0 once=0 interval=180 ack_ids=() wrapped_ids=() ignore_ids=()
 while (($#)); do
   case "$1" in
     --state-dir) state=${2:?}; shift 2;;
@@ -34,12 +36,13 @@ while (($#)); do
     --once) once=1; shift;;
     --interval) interval=${2:?}; shift 2;;
     --ack) ack_ids+=("${2:?}"); shift 2;;
+    --wrapped) ack_ids+=("${2:?}"); wrapped_ids+=("$2"); shift 2;;
     --ignore) ignore_ids+=("${2:?}"); shift 2;;
     *) echo "unknown argument: $1" >&2; exit 2;;
   esac
 done
 [[ -n "$state" && -r "$state/cursor.json" && "$interval" =~ ^[0-9]+$ ]] || {
-  echo 'usage: watch.sh --state-dir DIR [--note FILE] [--dry-run] [--once] [--interval SECONDS] | --ack EID... | --ignore ITEM-ID...' >&2; exit 2;
+  echo 'usage: watch.sh --state-dir DIR [--note FILE] [--dry-run] [--once] [--interval SECONDS] | --ack EID... | --wrapped EID... | --ignore ITEM-ID...' >&2; exit 2;
 }
 cursor=$state/cursor.json
 items=$state/items.tsv
@@ -77,6 +80,18 @@ if (( ${#ack_ids[@]} )); then
   for ack_id in "${ack_ids[@]}"; do
     jq -e --arg id "$ack_id" 'select(.eid == $id)' "$events" >/dev/null || { echo "unknown event ID: $ack_id" >&2; exit 2; }
   done
+  if (( ${#wrapped_ids[@]} )); then
+    marker='{}'
+    if [[ -s $state/wrapped ]]; then
+      marker=$(jq -ce 'select(type == "object" and all(.[]; type == "number"))' "$state/wrapped") || { echo 'invalid wrap marker' >&2; exit 1; }
+    fi
+    for wrapped_id in "${wrapped_ids[@]}"; do
+      marker=$(jq -ce --arg id "$wrapped_id" --argjson marker "$marker" \
+        'select(.eid == $id and .kind == "wrap") as $event | $marker | .[$event.id] = ([.[$event.id] // 0, $event.start] | max)' "$events") \
+        || { echo "not a wrap event: $wrapped_id" >&2; exit 2; }
+    done
+    printf '%s\n' "$marker" >"$state/.wrapped.$$.tmp" && mv "$state/.wrapped.$$.tmp" "$state/wrapped" || exit 1
+  fi
   for ack_id in "${ack_ids[@]}"; do
     grep -Fxq -- "$ack_id" "$acked" || printf '%s\n' "$ack_id" >>"$acked"
   done
