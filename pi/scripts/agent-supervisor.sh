@@ -160,12 +160,11 @@ if [[ $(uname) == Darwin && -x "$oncall_check" ]]; then
   fi
 fi
 oncall_start=${AGENT_SUPERVISOR_ONCALL_START:-$HOME/.pi/agent/skills/oncall-orchestrator/scripts/start.sh}
-# Nudge only a live omp terminal while a role is active: once it wraps, its watcher is meant to be
-# stopped. A missing heartbeat gets a 15-minute startup grace period.
-if [[ $(uname) == Darwin && -x "$oncall_start" ]] && "$oncall_start" --active; then
-  days=$(( $(date +%u) - 1 ))
-  week=$(date -v-"${days}"d +%F 2>/dev/null || date -d "$days days ago" +%F)
-  heartbeat=$oncall_state/$week/heartbeat
+# Nudge only a live omp terminal, and only while a role is active or its handoff is unfinished: after
+# that its watcher is meant to be stopped. A missing heartbeat gets a 15-minute startup grace period.
+if [[ $(uname) == Darwin && -x "$oncall_start" ]]; then
+  watch_dir=$("$oncall_start" --active) || watch_dir=''
+  heartbeat=$watch_dir/heartbeat
   while IFS= read -r oncall_addr; do
     [[ -n "$oncall_addr" ]] || continue
     info=$(hc get "$oncall_addr" --json 2>/dev/null </dev/null) || continue
@@ -174,6 +173,7 @@ if [[ $(uname) == Darwin && -x "$oncall_start" ]] && "$oncall_start" --active; t
     first_file=$STATE/oncall-first-${oncall_addr//\//_}
     first=$now; [[ ! -f "$first_file" ]] || read -r first <"$first_file"
     if [[ ! -f "$first_file" ]] && ! $dry; then printf '%s\n' "$now" >"$first_file"; fi
+    [[ -n "$watch_dir" ]] || continue
     beat=$first; [[ ! -f "$heartbeat" ]] || beat=$(file_mtime "$heartbeat")
     nudge_file=$STATE/oncall-nudge-${oncall_addr//\//_}
     last_nudge=0; [[ ! -f "$nudge_file" ]] || read -r last_nudge <"$nudge_file"
