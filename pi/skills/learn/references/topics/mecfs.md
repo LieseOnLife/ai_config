@@ -10,7 +10,8 @@ source notes (tag `mecfs`) built by the `mecfs-source-intake`, `mecfs-sweep`, an
 research, then copy each cited source note and its PDFs into Tech-2 (see "Across
 vaults" in `SKILL.md`). Passages and `type` are added to the research original first,
 then copied, so both copies carry the same `^q` IDs. Copying over an existing Tech-2 copy
-replaces it: re-add `docs: ["[[📘ME-CFS]]"]` to the Tech-2 copy afterwards.
+replaces it: preserve its Tech-2 `priority` value (research still uses `true`/`false`) and
+re-add `docs: ["[[📘ME-CFS]]"]` afterwards.
 **Read the rubric first:**
 `/Users/saje.liese/Obsidian/research/Extras/Skills/mecfs-source-intake/references/rubric.md`.
 It defines valid sources, case definitions, evidence tiers, quality flags, note schemas,
@@ -45,8 +46,9 @@ and the medical guardrail.
   holds. For open-access papers (PMC OA, open journals) and public guidelines, add a
   `# Full text` section at the end of the note with the passages the docs cite (or the
   whole text), and the PDF per the generic rules. Mark passages there. Never reorder or
-  rewrite the intake sections, never change graded fields, and never clear
-  `priority: true`. Passages may also be marked in the existing `# Abstract` section.
+  rewrite the intake sections, never change graded fields, and keep any set `priority`
+  value (a level in Tech-2, or `priority: true` in research). Passages may also be marked
+  in the existing `# Abstract` section.
 - **Reddit and forums:** first-person accounts are already a rubric category
   (`🗣️` notes, `voice`, `severity`, `helped`, `worsened`). Subreddits: r/cfs,
   r/covidlonghaulers, r/MECFS. The author is `r-<sub> member`, never a username. Mark
