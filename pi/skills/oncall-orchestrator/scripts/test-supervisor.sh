@@ -175,6 +175,40 @@ mkdir -p "$ONCALL_STATE_DIR/$week"
 touch -t "$(date -r "$((now - 1000))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/$week/heartbeat"
 ONCALL_TEST_STATUS=working bash "$supervisor" >/dev/null || fail 'busy heartbeat'
 [[ ! -f "$tmp/nudges" ]] || fail 'busy orchestrator was nudged'
+# Off role or wrapped, a stopped watcher is expected and gets no nudge. The grace period still starts.
+rm -f "$AGENT_SUPERVISOR_STATE"/oncall-first-*
+window "$((now - 60))" "$((now + 600))" false
+bash "$supervisor" >/dev/null || fail 'off-role heartbeat'
+compgen -G "$AGENT_SUPERVISOR_STATE/oncall-first-*" >/dev/null || fail 'off-role terminal not recorded'
+window "$((now - 600))" "$((now - 60))" true
+bash "$supervisor" >/dev/null || fail 'expired-window heartbeat'
+window "$((now - 60))" "$((now + 600))" true
+jq -nc --argjson at "$now" '{at:$at,roles:["ih"]}' >"$ONCALL_STATE_DIR/$week/wrapped"
+bash "$supervisor" >/dev/null || fail 'wrapped heartbeat'
+rm "$ONCALL_STATE_DIR/$week/wrapped"
+[[ ! -f "$tmp/nudges" ]] || fail 'inactive role was nudged'
+# A watched role that ended or was handed over keeps its nudge until the handoff wraps, even after the
+# week rolls over.
+last_week=$(date -v-9d +%F)
+mkdir -p "$ONCALL_STATE_DIR/$last_week"
+jq -nc --argjson start "$((now - 600))" --argjson end "$((now - 60))" '{ih:{confirmed:true,start:$start,end:$end},itar:{confirmed:true,start:($start + 300),end:$end}}' >"$ONCALL_STATE_DIR/$last_week/confirmed-roles.json"
+touch "$ONCALL_STATE_DIR/$last_week/heartbeat"
+window "$((now - 600))" "$((now - 60))" true
+bash "$supervisor" >/dev/null || fail 'handoff with a live watcher'
+[[ ! -f "$tmp/nudges" ]] || fail 'live watcher nudged during handoff'
+touch -t "$(date -r "$((now - 1000))" +%Y%m%d%H%M.%S)" "$ONCALL_STATE_DIR/$last_week/heartbeat"
+for confirmed in true false; do
+  window "$((now - 600))" "$((now - 60))" "$confirmed"
+  bash "$supervisor" >/dev/null || fail 'unfinished handoff'
+  [[ -f "$tmp/nudges" ]] || fail "unfinished handoff not nudged (confirmed=$confirmed)"
+  rm "$tmp/nudges" "$AGENT_SUPERVISOR_STATE"/oncall-nudge-*
+done
+# IH wrapped first; ITAR's later wrap replaced the marker and lists only ITAR.
+jq -nc --argjson at "$now" '{at:$at,roles:["itar"]}' >"$ONCALL_STATE_DIR/$last_week/wrapped"
+bash "$supervisor" >/dev/null || fail 'finished handoff'
+[[ ! -f "$tmp/nudges" ]] || fail 'finished handoff was nudged'
+rm -r "${ONCALL_STATE_DIR:?}/$last_week"
+window "$((now - 60))" "$((now + 600))" true
 bash "$supervisor" >/dev/null || fail 'heartbeat nudge'
 bash "$supervisor" >/dev/null || fail 'heartbeat rate limit'
 [[ -f "$tmp/nudges" && $(wc -l <"$tmp/nudges" | tr -d ' ') == 1 ]] || fail 'stale watcher nudge not rate-limited'
