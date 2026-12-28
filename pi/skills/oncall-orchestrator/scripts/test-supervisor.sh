@@ -203,8 +203,13 @@ for confirmed in true false; do
   [[ -f "$tmp/nudges" ]] || fail "unfinished handoff not nudged (confirmed=$confirmed)"
   rm "$tmp/nudges" "$AGENT_SUPERVISOR_STATE"/oncall-nudge-*
 done
-# IH wrapped first; ITAR's later wrap replaced the marker and lists only ITAR.
-jq -nc --argjson at "$now" '{at:$at,roles:["itar"]}' >"$ONCALL_STATE_DIR/$last_week/wrapped"
+# IH wrapped before ITAR was confirmed. ITAR's scheduled start predates that wrap, but its handoff is still owed.
+jq -nc --argjson at "$now" '{at:$at,roles:["ih"]}' >"$ONCALL_STATE_DIR/$last_week/wrapped"
+bash "$supervisor" >/dev/null || fail 'second handoff'
+[[ -f "$tmp/nudges" ]] || fail 'role confirmed after a wrap not nudged'
+rm "$tmp/nudges" "$AGENT_SUPERVISOR_STATE"/oncall-nudge-*
+# ITAR's wrap keeps IH in the marker.
+jq -nc --argjson at "$now" '{at:$at,roles:["ih","itar"]}' >"$ONCALL_STATE_DIR/$last_week/wrapped"
 bash "$supervisor" >/dev/null || fail 'finished handoff'
 [[ ! -f "$tmp/nudges" ]] || fail 'finished handoff was nudged'
 rm -r "${ONCALL_STATE_DIR:?}/$last_week"
