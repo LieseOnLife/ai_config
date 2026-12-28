@@ -191,7 +191,7 @@ rm "$ONCALL_STATE_DIR/$week/wrapped"
 # week rolls over.
 last_week=$(date -v-9d +%F)
 mkdir -p "$ONCALL_STATE_DIR/$last_week"
-jq -nc --argjson start "$((now - 600))" --argjson end "$((now - 60))" '{ih:{confirmed:true,start:$start,end:$end}}' >"$ONCALL_STATE_DIR/$last_week/confirmed-roles.json"
+jq -nc --argjson start "$((now - 600))" --argjson end "$((now - 60))" '{ih:{confirmed:true,start:$start,end:$end},itar:{confirmed:true,start:($start + 300),end:$end}}' >"$ONCALL_STATE_DIR/$last_week/confirmed-roles.json"
 touch "$ONCALL_STATE_DIR/$last_week/heartbeat"
 window "$((now - 600))" "$((now - 60))" true
 bash "$supervisor" >/dev/null || fail 'handoff with a live watcher'
@@ -203,7 +203,8 @@ for confirmed in true false; do
   [[ -f "$tmp/nudges" ]] || fail "unfinished handoff not nudged (confirmed=$confirmed)"
   rm "$tmp/nudges" "$AGENT_SUPERVISOR_STATE"/oncall-nudge-*
 done
-jq -nc --argjson at "$now" '{at:$at,roles:["ih"]}' >"$ONCALL_STATE_DIR/$last_week/wrapped"
+# IH wrapped first; ITAR's later wrap replaced the marker and lists only ITAR.
+jq -nc --argjson at "$now" '{at:$at,roles:["itar"]}' >"$ONCALL_STATE_DIR/$last_week/wrapped"
 bash "$supervisor" >/dev/null || fail 'finished handoff'
 [[ ! -f "$tmp/nudges" ]] || fail 'finished handoff was nudged'
 rm -r "${ONCALL_STATE_DIR:?}/$last_week"
