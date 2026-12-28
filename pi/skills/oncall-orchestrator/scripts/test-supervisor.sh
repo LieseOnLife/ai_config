@@ -228,8 +228,8 @@ jq -nc --argjson start "$((now - 10))" --argjson end "$((now + 600))" '{roles:{p
 bash "$here/start.sh" >/dev/null || fail 'different role after wrap'
 [[ -f "$tmp/live" ]] || fail 'different role suppressed by wrap'
 rm "$tmp/live"
-# Primary's earlier window wrapped, and IH wrapped after Primary's new window began.
-jq -nc --argjson primary "$((now - 7000))" --argjson ih "$((now - 60))" '{primary:$primary,ih:$ih}' >"$ONCALL_STATE_DIR/$week/wrapped"
+# Primary's earlier window wrapped. IH's wrapped window began after Primary's new one, and must not hide it.
+jq -nc --argjson primary "$((now - 7000))" --argjson ih "$((now - 5))" '{primary:$primary,ih:$ih}' >"$ONCALL_STATE_DIR/$week/wrapped"
 bash "$here/start.sh" >/dev/null || fail 'later role window'
 [[ -f "$tmp/live" ]] || fail 'later role window suppressed by wrap'
 rm "$tmp/live" "$ONCALL_STATE_DIR/$week/wrapped"
