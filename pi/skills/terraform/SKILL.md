@@ -26,27 +26,42 @@ locals {
 - Repeat a value with a YAML anchor (`&name`, `*name`); anchors work within one file.
 - Secrets stay in variables, write-only arguments (`*_wo`) where the provider has them.
 
-### 2. One resource block per type
-Give each resource type one block with `for_each`. When several blocks of a type differ only in arguments, build one map in `locals` (generated entries merged with the YAML ones) and set the differences with `try()` or `can()`. Repeated nested blocks use `dynamic`. A single instance needs no `for_each`.
+### 2. One resource block per kind of thing
+Give each kind of thing one block with `for_each`, and its own section in the YAML. A kind is what Saje would call it, so one resource type can have several: a gateway, switches and access points are all `unifi_device`, and each gets its own block. Within a kind, when entries differ only in arguments, build one map in `locals` (generated entries merged with the YAML ones) and set the differences with `try()` or `can()`. Repeated nested blocks use `dynamic`.
+
+A kind with only one instance (the gateway) is written out directly in HCL, with no `for_each` and no YAML.
 
 In a shared block, spell out defaults (`try(each.value.log, false)`) rather than `null`. Many providers keep an unset optional value from the last apply, so an entry that changes shape would carry leftovers. When an entry can change kind (allow to block), put the kind in its key, so Terraform replaces it.
 
 ### 3. Dependencies are inline references
 Order comes from using another resource's attribute, so the reference that needs the ID also creates the dependency.
 
+**Loop over the resource when you can.** When there is one B per A (or per some of the As), B's `for_each` is A itself. `each.value` is then the real A, and B's own settings come from the config by `each.key`:
+
+```hcl
+resource "type_b" "all" {
+  for_each = type_a.all
+  a_id     = each.value.id
+  size     = local.config.things[each.key].size
+}
+```
+
+For some of the As, filter on the config: `{ for name, a in type_a.all : name => a if try(local.config.things[name].flag, false) }`. The keys have to be known at plan time, so a filter on an attribute the provider computes fails. Lists in `locals` loop over the resource the same way. Loop over the YAML when B has its own entries that pick an A by name (`vlan: iot`), and index A by that name.
+
 | Need | Inline form |
 |---|---|
-| B uses A's ID | `a_id = type_a.all[each.value.a].id` |
+| One B per A | `for_each = type_a.all`, then `a_id = each.value.id` |
+| B picks an A by name | `a_id = type_a.all[each.value.a].id` |
 | B must wait for C, which already uses A | Read A's ID back from C: `a_id = type_c.all[key].a_id` |
-| A list of members | `[for name, v in local.config.things : type_a.all[name].id if try(v.flag, false)]` |
+| A list of members | `[for name, a in type_a.all : a.id if try(local.config.things[name].flag, false)]` |
 
-The second form replaces most `depends_on`. In the example, VLANs read their zone ID back from the firewall policies, so no VLAN joins a zone before its rules exist. Put a one-line comment on it, since the reason isn't visible in the code. `depends_on` is left for a dependency no attribute carries; comment why.
+Reading an ID back from C replaces most `depends_on`. In the example, VLANs read their zone ID back from the firewall policies, so no VLAN joins a zone before its rules exist. Put a one-line comment on it, since the reason isn't visible in the code. `depends_on` is left for a dependency no attribute carries; comment why.
 
-Neither form orders a removal: deleting C and moving B off it in one apply can delete C first. Document it as two applies.
+None of these order a removal: deleting C and moving B off it in one apply can delete C first. Document it as two applies.
 
 Index by name (`type_a.all[each.value.a]`) and keep `try()` away from that lookup: a typo then fails the plan instead of silently becoming `null`. Use `can(each.value.a) ? type_a.all[each.value.a].id : null` for an optional reference.
 
-`try()` and `can()` also hide a misspelled key. Where a missing key widens something (a firewall rule without its ports, a route without its source), add a `precondition` that rejects unknown keys and empty lists: `length(setsubtract(keys(each.value), ["from", "to", "ports"])) == 0`.
+`try()` and `can()` also hide a misspelled or blank key, and the default they fall back to can open access (`internet_acess: false` leaves the internet on). Check the whole YAML in one place: list each section's allowed keys, collect every unknown key, `null` and empty list as a path, and fail on them in an `output` with a `precondition`, which stops the plan without adding a resource. Check the YAML itself, since a merged map can drop a bad entry before a resource sees it. `validation.tf` in the example does this.
 
 ## Turning existing settings into Terraform
 
