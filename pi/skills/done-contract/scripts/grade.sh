@@ -101,11 +101,13 @@ EOF
 This is the only independent look this change gets, so also read its diff once. A bug that meets the REJECTED bar counts as a REJECTED row; any other finding is a NOTE.
 EOF
   fi
-  if [ -n "$failed_sha" ] && [ "$failed_sha" != - ]; then
+  if [ -n "$failed_sha" ]; then
+    affected="any row that \`git diff $failed_sha..$sha\` could affect"
+    if [ "$failed_sha" = - ] || [ "$sha" = - ]; then affected='any row whose PR or evidence changed since'; fi
     cat <<EOF
 
 ## This is a recheck
-The last check failed at $failed_sha; its results are in the contract's Verdict section. Grade the rows it didn't confirm, and any row that \`git diff $failed_sha..$sha\` could affect. Answer CARRIED for the rest.
+The last check failed; its results are in the contract's Verdict section. Grade the rows it didn't confirm, and $affected. Answer CARRIED for the rest.
 EOF
   fi
   cat <<EOF
