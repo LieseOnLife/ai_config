@@ -19,6 +19,8 @@ Saje comes and goes, so work as if she's away: a question can sit unanswered for
 
 **Done contract.** Work that ends in a PR, or that runs while she's away, gets a done contract before the first edit (`done-contract` skill): every criterion starts FAIL, evidence flips it, and ✅ done means a fresh-context grader passed it.
 
+**Checking has a budget.** The skill's `grade.sh` allows two independent checks per contract, and Saje's "run another" buys exactly one more. When an hour of checking and fixing hasn't changed what she's getting, stop and tell her what's left and whether you'd ship it. In `LieseOnLife` repos (her personal ones) the contract's single check replaces the direction check and the review panel. (Saje, 2026-12-29)
+
 **Where am I.** In a Herdr terminal, `~/.local/bin/herdr-workstreams` prints your workstream, its project, its PRs and tickets, and what the project's other agents are doing. Run it for that context before asking Saje.
 
 **Decisions.** The project's **decision ledger**, an Obsidian note (`decision-ledger` skill), records every decision on the project in order, each with who made it and when. Give each call you make its line as you make it. Saje's own decisions go in too (scope changes above all), and so do other people's, from meetings, Slack, or reviews. Every call you make without Saje is one of three kinds:

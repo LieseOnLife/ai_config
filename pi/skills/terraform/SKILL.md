@@ -78,11 +78,13 @@ Run `terraform fmt -recursive -check` and `terraform validate`. Unknown keys ins
 **The tests ship in the same PR**, in a `tests/` folder inside the module, with the commands in the README. They mock the provider, so they need no credentials. The example's `tests/` has both files:
 
 - **`tests/<module>.tftest.hcl`**, which `terraform test` finds by itself: `mock_provider`, fake variables, and one assert per behaviour with a message saying what should hold. Assert what stays true when someone adds an entry to the YAML (every zone pair without an allow rule is blocked), rather than counts or full lists of names. Mocks invent values for unset computed attributes, so assert "unset" on the YAML or locals.
-- **`tests/scenarios.sh`**, for whatever needs different YAML. It edits a scratch copy and fails if an edit matched nothing:
+- **`tests/scenarios.sh`**, for whatever needs different YAML. It edits a scratch copy of a small made-up config in `tests/example/`, never the real YAML, so adopting a device or adding an entry can't break the tests. It fails if an edit matched nothing:
   - Edits that should work: add one of each kind, remove each optional part.
   - Mistakes that should stop the plan: a typo in each kind of name, and a misspelled key or empty value wherever it would widen access. Check for the expected error text, because a plan can fail for the wrong reason.
   - Order: `terraform graph -type=plan` still has the path you replaced `depends_on` with.
 
 Done when both pass, and each fails once you break the code it guards.
+
+**Then go to a real `plan` or `apply`.** Once the mocked tests pass, only the real API can tell you more, so hand Saje the first apply instead of another review round. The YAML check catches ordinary typos and blank values; document odd layouts it can't see rather than chase them.
 
 A mocked apply says nothing about the real API. Read the provider's source for create and update behaviour, above all for things that must exist first (an adopted device, a capable access point), and say in the PR what only a real apply can show.
