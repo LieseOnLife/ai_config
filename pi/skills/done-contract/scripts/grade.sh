@@ -7,7 +7,7 @@
 #   allow   <slug> "<Saje's words>"                Saje approved another check: allow exactly one
 #   status  <slug>                                 print the history and the checks left
 #
-# Limit: 2 checks, or 1 when the contract's Repo is a LieseOnLife repo. A PASS resets it.
+# Limit: 2 checks. A PASS resets it.
 # Exit: 0 ok, 2 usage, 4 no checks left (park; only Saje's approval allows another).
 set -euo pipefail
 
@@ -26,7 +26,6 @@ log="$DIR/$slug.grades" # time, event, sha, text; tab-separated
 [ -f "$contract" ] || die "no contract at $contract"
 
 limit=2
-if grep -qE '^Repo:.*LieseOnLife/' "$contract"; then limit=1; fi
 
 left() {
   [ -f "$log" ] || { echo "$limit"; return; }
@@ -95,10 +94,10 @@ Then compare the Ask with the table, and list anything she asked for that no row
 
 Everything else goes under NOTES and leaves the verdict alone: input nobody has written yet, wording, a test that could be stricter, tidier evidence. Grade the rows; this is not a code review.
 EOF
-  if [ "$limit" -eq 1 ]; then
+  if [ -z "$failed_sha" ] && grep -qE '^Repo:.*LieseOnLife/' "$contract"; then
     cat <<'EOF'
 
-This is the only independent look this change gets, so also read its diff once. A bug that meets the REJECTED bar counts as a REJECTED row; any other finding is a NOTE.
+This repo gets no review panel, so also read the diff once. A bug that meets the REJECTED bar counts as a REJECTED row; any other finding is a NOTE.
 EOF
   fi
   if [ -n "$failed_sha" ]; then

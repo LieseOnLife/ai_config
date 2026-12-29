@@ -5,9 +5,9 @@ description: "Prove a task is done before reporting it: anything that ends in a 
 
 # Done contract
 
-A **done contract** lists what "done" means for one task. Every criterion starts **FAIL**. Only evidence you opened turns a row to PASS, and only a fresh-context grader's verdict lets you report ✅ done (step 4 has the one exception). A missing, unreadable, or ungraded contract counts as FAIL.
+A **done contract** lists what "done" means for one task. Every criterion starts **FAIL**. Only evidence you opened turns a row to PASS, and only a fresh-context grader's verdict lets you report ✅ done. A missing, unreadable, or ungraded contract counts as FAIL.
 
-Checks are **budgeted**: two per contract, one in `LieseOnLife` repos. `~/.pi/agent/skills/done-contract/scripts/grade.sh` counts them.
+Checks are **budgeted**: two per contract. `~/.pi/agent/skills/done-contract/scripts/grade.sh` counts them.
 
 ## 1. Write the contract, before the first edit
 Path: `~/.local/state/done-contracts/<slug>.md`, where the slug is the workstream or branch in kebab case (`pooling-fallback-pr2`). It lives outside the worktree, so worktree cleanup leaves it alone. The agent doing the task is its only writer.
@@ -62,8 +62,6 @@ A verdict holds for the sha it graded, in a clean worktree. After a PASS, a comm
 - **`VERDICT: PASS`:** report ✅ done, with the graded table in the PR description under `✅ Done contract`. The PR description is the lasting record; the state file is scratch.
 - **`VERDICT: FAIL` where nothing is missing and every open row is CONFIRMED-Saje:** report 🅿️ parked, with those rows under **Needs you** and the graded table in the PR description. After she checks them, earn the rows and grade again.
 - **Any other FAIL, with a check left:** fix the REJECTED and UNVERIFIED rows, earn them again, and recheck. NOTES go in the report as they are, unfixed.
-- **Any other FAIL, with none left:** fix what's REJECTED, run your own checks, then stop.
-  - In a `LieseOnLife` repo, report ✅ done when every row passes your own checks, and say plainly: "checked once, <n> problems fixed since, not rechecked".
-  - Elsewhere, park with a 🅿️ glance. Under **Needs you**, list the open rows, what each would do to her in practice, and whether you'd merge as it is.
+- **Any other FAIL, with none left:** fix what's REJECTED, run your own checks, then park with a 🅿️ glance. Under **Needs you**, list the open rows, what each would do to her in practice, and whether you'd merge as it is.
 
 **A finding about an extra** (something you added that she didn't ask for, like a guard or a validator) is a sign to shrink it. Remove the extra, or document its limit, and recheck nothing for it. Another patch to it brings another finding.
