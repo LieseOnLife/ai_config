@@ -46,10 +46,12 @@ Neither form orders a removal: deleting C and moving B off it in one apply can d
 
 Index by name (`type_a.all[each.value.a]`) and keep `try()` away from that lookup: a typo then fails the plan instead of silently becoming `null`. Use `can(each.value.a) ? type_a.all[each.value.a].id : null` for an optional reference.
 
+`try()` and `can()` also hide a misspelled key. Where a missing key widens something (a firewall rule without its ports, a route without its source), add a `precondition` that rejects unknown keys and empty lists: `length(setsubtract(keys(each.value), ["from", "to", "ports"])) == 0`.
+
 ## Turning existing settings into Terraform
 
 1. **Read the source without printing secrets.** Redact by field name before any output, including config files embedded in a field (VPN profiles) and raw device dumps. Work in a `chmod 700` folder outside the repo and delete it at the end.
-2. **Sort every item** into carried, fixed or left out. Settings collect workarounds, so look for rules that never match, objects nothing uses, and items that contradict each other, and fix those rather than copy them. Where the repo and the source disagree, the newer decision wins.
+2. **Sort every item** into carried, fixed or left out. Settings collect workarounds, so look for rules that never match, objects nothing uses, and items that contradict each other, and fix those rather than copy them. Where the repo and the source disagree, the repo wins, including the defaults its HCL fills in; the source only adds what the repo leaves unset.
 3. **Write it** by the three rules.
 4. **Compare by script.** Load the YAML and the source, and print every difference and every item left out. Done when each line is "same" or has a reason in the PR.
 5. **Scan for secrets.** Search the tracked files for every secret value in the source, by exact match.
@@ -60,7 +62,7 @@ Run on a scratch copy; none of these need credentials.
 
 - `terraform fmt -check`, `terraform validate`. Unknown keys inside object-typed arguments pass `validate` silently, so compare those with `terraform providers schema -json`.
 - `terraform test` with `mock_provider`, asserting the values that matter. Mocks invent values for unset computed attributes, so assert "unset" on the YAML or locals.
-- For each kind of name in the YAML, a typo makes the plan fail.
+- For each kind of name in the YAML, a typo makes the plan fail. So does an empty list or a misspelled key wherever it would widen access.
 - `terraform graph -type=plan` shows the ordering you replaced `depends_on` with.
 
 A mocked apply says nothing about the real API. Read the provider's source for create and update behaviour, above all for things that must exist first (an adopted device, a capable access point), and say in the PR what only a real apply can show.
