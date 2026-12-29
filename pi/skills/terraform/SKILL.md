@@ -73,11 +73,16 @@ Index by name (`type_a.all[each.value.a]`) and keep `try()` away from that looku
 
 ## Checks
 
-Run on a scratch copy; none of these need credentials.
+Run `terraform fmt -recursive -check` and `terraform validate`. Unknown keys inside object-typed arguments pass `validate` silently, so compare those with `terraform providers schema -json`.
 
-- `terraform fmt -check`, `terraform validate`. Unknown keys inside object-typed arguments pass `validate` silently, so compare those with `terraform providers schema -json`.
-- `terraform test` with `mock_provider`, asserting the values that matter. Mocks invent values for unset computed attributes, so assert "unset" on the YAML or locals.
-- For each kind of name in the YAML, a typo makes the plan fail. So does an empty list or a misspelled key wherever it would widen access.
-- `terraform graph -type=plan` shows the ordering you replaced `depends_on` with.
+**The tests ship in the same PR**, in a `tests/` folder inside the module, with the commands in the README. They mock the provider, so they need no credentials. The example's `tests/` has both files:
+
+- **`tests/<module>.tftest.hcl`**, which `terraform test` finds by itself: `mock_provider`, fake variables, and one assert per behaviour with a message saying what should hold. Assert what stays true when someone adds an entry to the YAML (every zone pair without an allow rule is blocked), rather than counts or full lists of names. Mocks invent values for unset computed attributes, so assert "unset" on the YAML or locals.
+- **`tests/scenarios.sh`**, for whatever needs different YAML. It edits a scratch copy and fails if an edit matched nothing:
+  - Edits that should work: add one of each kind, remove each optional part.
+  - Mistakes that should stop the plan: a typo in each kind of name, and a misspelled key or empty value wherever it would widen access. Check for the expected error text, because a plan can fail for the wrong reason.
+  - Order: `terraform graph -type=plan` still has the path you replaced `depends_on` with.
+
+Done when both pass, and each fails once you break the code it guards.
 
 A mocked apply says nothing about the real API. Read the provider's source for create and update behaviour, above all for things that must exist first (an adopted device, a capable access point), and say in the PR what only a real apply can show.
