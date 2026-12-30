@@ -157,6 +157,17 @@ jq -r '.eid' "$tmp/handover-root/week/events.jsonl" >"$tmp/handover-root/week/ac
 out=$(BASH_ENV="$tmp/wrap-clock" ONCALL_FIXED_TIME="$((wrap_now + 1))" ONCALL_STATE_DIR="$tmp/handover-root" bash "$here/watch.sh" --state-dir "$tmp/handover-root/week" --once) || fail 'handover wrap'
 [[ $out == 'new wrap primary '* ]] || fail 'handover did not wake'
 jq -e --argjson end "$((wrap_now + 600))" 'select(.kind == "wrap" and .reason == "handover" and .id == "primary" and .start == 123 and .end == $end)' "$tmp/handover-root/week/events.jsonl" >/dev/null || fail 'handover lost previous window'
+# Each finished handoff records its own window and keeps earlier roles; other events are refused whole.
+wrapped() { bash "$here/watch.sh" --state-dir "$tmp/handover-root/week" "$@"; }
+wrapped --wrapped "wrap:primary:123:$((wrap_now + 600))" || fail 'record wrap'
+jq -e '. == {primary:123}' "$tmp/handover-root/week/wrapped" >/dev/null || fail 'wrapped window not recorded'
+grep -Fxq "wrap:primary:123:$((wrap_now + 600))" "$tmp/handover-root/week/acked.txt" || fail 'recorded wrap not acknowledged'
+printf '%s\n' '{"kind":"wrap","id":"ih","start":789,"end":999,"eid":"wrap:ih:789:999"}' >>"$tmp/handover-root/week/events.jsonl"
+timer_id=$(jq -r 'select(.kind == "timer") | .eid' "$tmp/handover-root/week/events.jsonl")
+if wrapped --wrapped wrap:ih:789:999 --wrapped "$timer_id" 2>/dev/null; then fail 'timer accepted as a wrap'; fi
+jq -e '. == {primary:123}' "$tmp/handover-root/week/wrapped" >/dev/null || fail 'refused call changed the wrap marker'
+wrapped --wrapped wrap:ih:789:999 || fail 'record second wrap'
+jq -e '. == {primary:123,ih:789}' "$tmp/handover-root/week/wrapped" >/dev/null || fail 'second wrap dropped the first'
 mkdir "$tmp/remote-state"
 jq -nc --arg day "$(date +%Y-%m-%d)" '{ts:"1797431400",timer:$day}' >"$tmp/remote-state/cursor.json"
 printf 'CLOUDA-3\tws/t1\t%s\t0\n' "$tmp/status" >"$tmp/remote-state/items.tsv"

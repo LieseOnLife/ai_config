@@ -15,20 +15,20 @@ case "${1:-}" in '') ;; --dry-run) dry=1;; --active) query=1;; *) echo 'usage: s
 now=$(date +%s)
 days=$(( $(date +%u) - 1 ))
 week=$(date -v-"${days}"d +%F 2>/dev/null || date -d "$days days ago" +%F)
+# watch.sh --wrapped records the start of each role's last wrapped window; a later start is a new window.
 wrap_marker() {
   if [[ ! -s "$1/wrapped" ]]; then echo '{}'; return; fi
-  jq -ce 'select((.at | type) == "number" and (.roles | type) == "array")' "$1/wrapped" || { echo 'Oncall: invalid wrap marker' >&2; return 1; }
+  jq -ce 'select(type == "object" and all(.[]; type == "number"))' "$1/wrapped" || { echo 'Oncall: invalid wrap marker' >&2; return 1; }
 }
 wrapped=$(wrap_marker "$state/$week") || exit 1
-if ! jq -e --argjson now "$now" --argjson wrapped "$wrapped" '.roles | type == "object" and any(to_entries[]; . as $role | .value.confirmed == true and (.value.start | type == "number") and (.value.end | type == "number") and .value.start <= $now and $now < .value.end and (($wrapped.roles // [] | index($role.key)) == null or .value.start > $wrapped.at))' "$state/window.json" >/dev/null; then
+if ! jq -e --argjson now "$now" --argjson wrapped "$wrapped" '.roles | type == "object" and any(to_entries[]; . as $role | .value.confirmed == true and (.value.start | type == "number") and (.value.end | type == "number") and .value.start <= $now and $now < .value.end and .value.start > ($wrapped[$role.key] // -1))' "$state/window.json" >/dev/null; then
   (( query )) || exit 0
-  # The watcher records each role it saw confirmed. The wrap marker is written once the last one ends, so
-  # only a role that started after it still needs a handoff; an earlier one may be missing from its list.
+  # The watcher records each role window it saw confirmed. One the wrap marker doesn't cover still needs its handoff.
   watched=''
   for seen in "$state"/20??-??-??/confirmed-roles.json; do [[ ! -f "$seen" ]] || watched=$seen; done
   [[ -n "$watched" ]] || exit 1
   wrapped=$(wrap_marker "${watched%/*}") || exit 1
-  jq -e --argjson wrapped "$wrapped" 'any(.[]; .start > ($wrapped.at // 0))' "$watched" >/dev/null || exit 1
+  jq -e --argjson wrapped "$wrapped" 'any(to_entries[]; .value.start > ($wrapped[.key] // -1))' "$watched" >/dev/null || exit 1
   echo "${watched%/*}"; exit 0
 fi
 if (( query )); then echo "$state/$week"; exit 0; fi
